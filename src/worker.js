@@ -66,10 +66,10 @@ async function seed(){const a=await rd("admins");if(!Object.keys(a).length){cons
 const L=o=>Object.entries(o).map(([id,x])=>({id,...x}));
 
 async function state(me){
-  const N=["users","admins","papers","att","subs","adm","set","ann","sched","prefs","notes"];
+  const N=["users","admins","papers","att","subs","adm","set","ann","sched","prefs"];
   const q=await ENV.DB.prepare(`SELECT k,v FROM kv WHERE k IN (${N.map(()=>"?").join(",")})`).bind(...N.map(n=>"c/"+n)).all();
   const M=Object.fromEntries(q.results.map(r=>[r.k.slice(2),JSON.parse(r.v)])),g=n=>M[n]||{};
-  const users=g("users"),admins=g("admins"),papers=g("papers"),att=g("att"),subs=g("subs"),adm=g("adm"),set=g("set"),ann=g("ann"),sched=g("sched"),prefs=g("prefs"),notes=g("notes");
+  const users=g("users"),admins=g("admins"),papers=g("papers"),att=g("att"),subs=g("subs"),adm=g("adm"),set=g("set"),ann=g("ann"),sched=g("sched"),prefs=g("prefs");
   const A=me.admin,u=me.u,mine=k=>att[k]&&att[k].u===u,sh=k=>adm[k]&&adm[k].v;
   return{
     users:L(users).map(x=>({id:x.id,name:x.name})),
@@ -78,15 +78,8 @@ async function state(me){
     att:A?att:Object.fromEntries(Object.entries(att).filter(([,x])=>x.u===u)),
     subs:L(subs).filter(s=>A||s.u===u||sh(s.id)),
     adm:A?adm:Object.fromEntries(Object.entries(adm).filter(([k])=>mine(k)||sh(k))),
-    set:set.main||{},ann:L(ann).sort((a,b)=>b.at-a.at),sched:L(sched).sort((a,b)=>a.at-b.at),prefs:{[u]:prefs[u]||{}},notes:L(notes).sort((a,b)=>b.at-a.at),
-    marks:(()=>{
-      const out=Object.entries(adm).filter(([k,a])=>subs[k]&&papers[subs[k].pid]&&a.marks!==""&&a.marks!=null).map(([k,a])=>({k,pid:subs[k].pid,u:subs[k].u,marks:+a.marks,max:papers[subs[k].pid].max}));
-      for(const [pid,p] of Object.entries(papers))if(Date.now()>=p.dl)for(const uid of Object.keys(users)){
-        if(p.to&&!p.to.includes(uid))continue;const k=pid+"_"+uid;
-        if(!subs[k]&&(!adm[k]||adm[k].marks===""||adm[k].marks==null)&&(!adm[k]||adm[k].reattempt!=="accepted"))out.push({k,pid,u:uid,marks:0,max:p.max,missed:true});
-      }
-      return out;
-    })()
+    set:set.main||{},ann:L(ann).sort((a,b)=>b.at-a.at),sched:L(sched).sort((a,b)=>a.at-b.at),prefs:{[u]:prefs[u]||{}},
+    marks:Object.entries(adm).filter(([k,a])=>subs[k]&&papers[subs[k].pid]&&a.marks!==""&&a.marks!=null).map(([k,a])=>({k,pid:subs[k].pid,u:subs[k].u,marks:+a.marks,max:papers[subs[k].pid].max}))
   };
 }
 async function wipe(pid){
@@ -106,20 +99,8 @@ async function doc(me,{c,id,op,data}){
     const p=(await rd("papers"))[pid];
     if(!p||!p.hasPdf||(p.to&&!p.to.includes(me.u)))throw new E("Paper not available",403);
     if(p.st&&now<p.st)throw new E("This paper is not open yet");
-    const re=(await rd("adm"))[id];
-    if(now>=p.dl&&(!re||re.reattempt!=="accepted"))throw new E("The deadline has passed");
-    return await mut("att",d=>{if(!d[id])d[id]={u:me.u,pid,start:now,reattempt:!!(re&&re.reattempt==="accepted")};return{start:d[id].start}});
-  }
-  if(c==="adm"&&!A&&!del){
-    const sep=id.lastIndexOf("_"),pid=id.slice(0,sep),owner=id.slice(sep+1);
-    if(owner!==me.u||sep<1)throw new E("Not allowed",403);
-    const current=(await rd("adm"))[id]||{};
-    if(current.reattempt!=="offered"||!["accept","deny"].includes(data.reattempt))throw new E("No re-attempt offer is pending",403);
-    if(data.reattempt==="deny"){await mut("adm",d=>{d[id]={...d[id],reattempt:"denied"}});return{ok:1}}
-    await mut("att",d=>{delete d[id]});
-    await mut("subs",d=>{delete d[id]});
-    await mut("adm",d=>{d[id]={reattempt:"accepted",v:false,marks:"",rem:""}});
-    return{ok:1};
+    if(now>=p.dl)throw new E("The deadline has passed");
+    return await mut("att",d=>{if(!d[id])d[id]={u:me.u,pid,start:now};return{start:d[id].start}});
   }
   if(!A)throw new E("Not allowed",403);
   const SD=(coll,fn)=>mut(coll,d=>{if(del)delete d[id];else fn(d)}).then(()=>({ok:1}));
@@ -127,7 +108,7 @@ async function doc(me,{c,id,op,data}){
     case"papers":
       if(del){const p=(await rd("papers"))[id];await SD("papers",()=>{});if(p){await fdel("f/paper/"+id);await fdel("f/key/"+id);await wipe(id)}return{ok:1}}
       if(!/^[a-z0-9]{1,20}$/.test(id)||!data.title||!(+data.dl))throw new E("Invalid paper");
-      return SD("papers",d=>{const o=d[id]||{};d[id]={title:String(data.title).slice(0,120),mins:Math.max(1,+data.mins||60),max:Math.max(1,+data.max||100),st:+data.st||0,dl:+data.dl,to:Array.isArray(data.to)?data.to.map(String):null,created:o.created||now,hasPdf:!!o.hasPdf,hasKey:!!o.hasKey,fileType:o.fileType||"application/pdf",keyType:o.keyType||"application/pdf"}});
+      return SD("papers",d=>{const o=d[id]||{};d[id]={title:String(data.title).slice(0,120),mins:Math.max(1,+data.mins||60),max:Math.max(1,+data.max||100),st:+data.st||0,dl:+data.dl,to:Array.isArray(data.to)?data.to.map(String):null,created:o.created||now,hasPdf:!!o.hasPdf,hasKey:!!o.hasKey}});
     case"users":{
       if(del)return SD("users",()=>{});
       if(!ID.test(id))throw new E("Username: 1-40 letters, digits, . _ -");
@@ -145,12 +126,9 @@ async function doc(me,{c,id,op,data}){
     }
     case"set":{const th=data.theme||{},theme={preset:["forest","ocean","royal","sunset","rose","graphite"].includes(th.preset)?th.preset:"forest"};if(/^#[0-9a-f]{6}$/i.test(th.accent||""))theme.accent=th.accent.toLowerCase();
       return SD("set",d=>{d.main={site:String(data.site||"Testonic").slice(0,40),arc:data.arc!==false,theme}})}
-    case"notes":
-      if(del){await fdel("f/notes/"+id);return SD("notes",()=>{})}
-      return SD("notes",d=>{d[id]={title:String(data.title||"").slice(0,120),at:now,name:String(data.name||"File").slice(0,180),type:String(data.type||"application/octet-stream"),to:Array.isArray(data.to)?data.to.map(String):null}});
     case"ann":return SD("ann",d=>{d[id]={text:String(data.text||"").slice(0,500),at:+data.at||now}});
     case"sched":return SD("sched",d=>{d[id]={title:String(data.title||"").slice(0,120),at:+data.at||now,note:String(data.note||"").slice(0,200)}});
-    case"adm":return SD("adm",d=>{const o=d[id]||{};d[id]={...o,v:data.v===undefined?!!o.v:!!data.v,marks:data.marks===undefined?o.marks:(data.marks===""||data.marks==null?"":+data.marks),rem:data.rem===undefined?(o.rem||""):String(data.rem||"").slice(0,300),...(data.reattempt?{reattempt:String(data.reattempt)}:{})}});
+    case"adm":return SD("adm",d=>{d[id]={v:!!data.v,marks:data.marks===""||data.marks==null?"":+data.marks,rem:String(data.rem||"").slice(0,300)}});
     case"att":case"subs":
       if(!del)throw new E("Not allowed",403);
       if(c==="subs")await fdel("f/sheet/"+id);
@@ -162,22 +140,15 @@ async function upload(me,url,req){
   const kind=url.searchParams.get("kind"),id=url.searchParams.get("id")||"",buf=await req.arrayBuffer();
   if(!buf.byteLength||buf.byteLength>MAXFILE)throw new E("Invalid file size (max 20 MB)");
   const type=(req.headers.get("content-type")||"").split(";")[0];
-  const DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  if(kind==="notes"){
-    if(!me.admin)throw new E("Not allowed",403);
-    if(!["application/pdf","image/png","image/jpeg","image/webp","image/gif",DOCX].includes(type))throw new E("Upload a PDF, image or DOCX file");
-    if(!(await rd("notes"))[id])throw new E("Note not found",404);
-    await fput("f/notes/"+id,buf,type);return{ok:1};
-  }
   if(kind==="paper"||kind==="key"){
-    if(!me.admin)throw new E("Not allowed",403);if(!["application/pdf",DOCX].includes(type))throw new E("Upload a PDF or DOCX file");
+    if(!me.admin)throw new E("Not allowed",403);if(type!=="application/pdf")throw new E("Papers must be PDF files");
     if(!(await rd("papers"))[id])throw new E("Paper not found",404);
     await fput("f/"+kind+"/"+id,buf,type);
-    await mut("papers",d=>{if(d[id]){d[id][kind==="paper"?"hasPdf":"hasKey"]=true;d[id][kind==="paper"?"fileType":"keyType"]=type}});return{ok:1};
+    await mut("papers",d=>{if(d[id])d[id][kind==="paper"?"hasPdf":"hasKey"]=true});return{ok:1};
   }
   if(kind==="sheet"){
     if(me.admin)throw new E("Admins don't submit answer sheets",403);
-    if(!/^(application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|image\/(png|jpeg|webp|gif))$/.test(type))throw new E("Upload a PDF, image or DOCX file");
+    if(!/^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(type))throw new E("Upload a PDF or an image");
     const k=id+"_"+me.u;if(!(await rd("att"))[k])throw new E("Start the test first",403);
     await fput("f/sheet/"+k,buf,type);
     await mut("subs",d=>{d[k]={pid:id,u:me.u,name:me.name,at:Date.now()}});return{ok:1};
@@ -194,16 +165,13 @@ async function file(me,[kind,id]){
       ok=kind==="paper"?!!(a&&now<end)||(arc&&now>=p.dl):!!(a&&now>=end)||now>=p.dl;
     }
     if(!ok)throw new E("This file is locked right now",403);
-  }else if(kind==="notes"){
-    const n=(await rd("notes"))[id];if(!n||(!A&&n.to&&!n.to.includes(me.u)))throw new E("Not allowed",403);ok=true;
   }else if(kind==="sheet"){
     const a=(await rd("att"))[id],ad=(await rd("adm"))[id];
     if(!(A||(a&&a.u===me.u)||(ad&&ad.v)))throw new E("Not allowed",403);
   }else throw new E("Not found",404);
   const r=await fget("f/"+kind+"/"+id);if(!r)throw new E("File not found (it may still be syncing, retry in a minute)",404);
-  const t=(kind==="sheet"||kind==="notes"||r.type=== "application/vnd.openxmlformats-officedocument.wordprocessingml.document")?r.type||"application/octet-stream":"application/pdf";
-  const disp=t.includes("wordprocessingml")?"attachment":"inline";
-  return new Response(r.data,{headers:{"content-type":t,"content-disposition":disp,"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
+  const t=kind==="sheet"?r.type||"application/octet-stream":"application/pdf";
+  return new Response(r.data,{headers:{"content-type":t,"content-disposition":"inline","cache-control":"private, no-store","x-content-type-options":"nosniff"}});
 }
 async function handle(req,env){
   ENV=env;

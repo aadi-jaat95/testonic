@@ -78,7 +78,7 @@ button.big{padding:12px 24px;font-size:15px;border-radius:9px}button.link{border
 <div id="app"></div><div id="toast"></div>
 <script>
 let loadErr="",page="home",lastState="",loadedOnce=false,pub={},accts=[],cur=0,tab="tests",view=null,adding=false,editId=null,popOn=false,cornerHid=false;const popSeen={};
-const S={users:[],admins:[],papers:[],att:{},subs:[],adm:{},set:{},ann:[],sched:[],prefs:{},notes:[],marks:[]};
+const S={users:[],admins:[],papers:[],att:{},subs:[],adm:{},set:{},ann:[],sched:[],prefs:{},marks:[]};
 const app=document.getElementById("app");
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("ts::"+s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -122,14 +122,13 @@ const C=n=>({doc:id=>({set:async d=>{const j=await api("doc",{method:"POST",body
 const PEND={},UPS={},UPO={};let PREV=null;
 const fsz=b=>b>=1e6?(b/1e6).toFixed(1)+" MB":Math.max(1,Math.round(b/1e3))+" KB";
 function uploader(ctx,o){UPO[ctx]=o;const L=PEND[ctx]||[],U=UPS[ctx],imgs=L.filter(x=>x.url).length,tot=L.reduce((a,x)=>a+x.file.size,0);
- return`<div class="up" data-ctx="${ctx}"><div class="dz" data-act="pick" data-ctx="${ctx}"><div class="dzi">+</div><div><b>${L.length?"Add more files":"Drop files here or click to browse"}</b><div class="mu">${o.hint}</div></div></div><input type="file" class="fin" data-ctx="${ctx}" multiple accept="application/pdf,image/*,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
- ${L.length?`<div class="thumbs">${L.map((x,i)=>`<div class="th">${x.url?`<img src="${x.url}" alt="">`:'<div class="pdfi">${x.file.name.toLowerCase().endsWith(".docx")?"DOCX":"PDF"}</div>'}<div class="tn" title="${esc(x.file.name)}">${i+1}. ${esc(x.file.name)}</div><div class="mu">${fsz(x.file.size)}</div><div class="tb"><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="-1" title="Move earlier">&larr;</button><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="1" title="Move later">&rarr;</button><button class="d" data-act="rm" data-ctx="${ctx}" data-i="${i}" title="Remove">&times;</button></div></div>`).join("")}</div>
+ return`<div class="up" data-ctx="${ctx}"><div class="dz" data-act="pick" data-ctx="${ctx}"><div class="dzi">+</div><div><b>${L.length?"Add more files":"Drop files here or click to browse"}</b><div class="mu">${o.hint}</div></div></div><input type="file" class="fin" data-ctx="${ctx}" multiple accept="application/pdf,image/*" hidden>
+ ${L.length?`<div class="thumbs">${L.map((x,i)=>`<div class="th">${x.url?`<img src="${x.url}" alt="">`:'<div class="pdfi">PDF</div>'}<div class="tn" title="${esc(x.file.name)}">${i+1}. ${esc(x.file.name)}</div><div class="mu">${fsz(x.file.size)}</div><div class="tb"><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="-1" title="Move earlier">&larr;</button><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="1" title="Move later">&rarr;</button><button class="d" data-act="rm" data-ctx="${ctx}" data-i="${i}" title="Remove">&times;</button></div></div>`).join("")}</div>
  <div class="mu">${L.length} file${L.length>1?"s":""} · ${fsz(tot)} · ${imgs?`${imgs} page${imgs>1?"s":""} will be merged into one PDF in this order`:"uploaded as it is"}</div>`:(o.existing?'<div class="mu" style="margin-top:8px">A file is already uploaded. Add a new one only if you want to replace it.</div>':"")}
  ${U?`<div class="mu" style="margin-top:8px">${esc(U.label)}</div><div class="prog"><i style="width:${Math.round(U.p*100)}%"></i></div>`:""}</div>`}
 function refreshUp(ctx){const e=document.querySelector('.up[data-ctx="'+ctx+'"]');if(e&&UPO[ctx])e.outerHTML=uploader(ctx,UPO[ctx])}
 function clearPend(...c){c.forEach(k=>{(PEND[k]||[]).forEach(x=>x.url&&URL.revokeObjectURL(x.url));delete PEND[k]})}
-function addFiles(ctx,fs){let L=PEND[ctx]||[];const docx="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
- const ok=fs.filter(f=>f.type==="application/pdf"||f.type.startsWith("image/")||f.type===docx||f.name.toLowerCase().endsWith(".docx"));if(ok.length<fs.length)toast("Some files were skipped. Only PDFs, images and DOCX files are allowed.");
+function addFiles(ctx,fs){let L=PEND[ctx]||[];const ok=fs.filter(f=>f.type==="application/pdf"||f.type.startsWith("image/"));if(ok.length<fs.length)toast("Some files were skipped. Only PDFs and images are allowed.");
  const N=[...L,...ok.map(f=>({file:f,url:f.type.startsWith("image/")?URL.createObjectURL(f):""}))];
  if(N.some(x=>!x.url)&&N.length>1){N.forEach(x=>{if(!L.includes(x)&&x.url)URL.revokeObjectURL(x.url)});return toast("Use either one PDF on its own, or images only (they get merged into one PDF).")}
  PEND[ctx]=N;refreshUp(ctx)}
@@ -201,11 +200,11 @@ function render(force){
  if(me()&&!ready()){app.innerHTML=loadErr?`<div class="login"><h1 style="font-size:26px">Couldn't load your data</h1><p class="mu">${esc(loadErr)}</p><div class="row"><button class="p" data-act="retry">Retry</button><button data-act="out" data-id="${cur}">Sign out</button></div><p class="mu" style="margin-top:18px">Admin: open /api/health on this site to see the backend status.</p></div>`:'<p class="mu" style="text-align:center;margin-top:25vh">Loading…</p>';return}
 if(!me()||adding){app.innerHTML=(adding||page==="signin")?signin():landing();return}
  const A=isA(),m=me();
- const T=A?[["tests","Papers"],["notes","Notes"],["students","Students"],["subs","Submissions"],["board","Leaderboard"],["stats","Analytics"],["dates","Datesheet"],["notices","Notices"],["arc","Archive"],["set","Settings"],["me","Account"]]:[["tests","Tests"],["notes","Notes"],["dates","Datesheet"],["board","Leaderboard"],["arc","Archive"],["me","Account"]];
+ const T=A?[["tests","Papers"],["students","Students"],["subs","Submissions"],["board","Leaderboard"],["stats","Analytics"],["dates","Datesheet"],["notices","Notices"],["arc","Archive"],["set","Settings"],["me","Account"]]:[["tests","Tests"],["dates","Datesheet"],["board","Leaderboard"],["arc","Archive"],["me","Account"]];
  if(!T.some(t=>t[0]===tab))tab="tests";
- const sub={tests:A?"Create, edit and schedule papers.":"Start a test while it is open, then submit your answer sheet.",notes:"Upload and share study notes, PDFs, photos and Word documents.",students:"Create logins, rename students and reset passwords.",subs:"Check answer sheets, award marks, add remarks and allow re-attempts.",board:"Rankings based on marks awarded by the admin.",stats:"Performance across papers and students.",dates:A?"Publish the exam schedule.":"Upcoming exams.",notices:"Announcements shown to every student.",arc:"Papers whose deadline has passed.",set:"Site name and admins.",me:"Your profile, reminders and signed-in accounts."};
+ const sub={tests:A?"Create, edit and schedule papers.":"Start a test while it is open, then submit your answer sheet.",students:"Create logins, rename students and reset passwords.",subs:"Check answer sheets, award marks, add remarks and allow re-attempts.",board:"Rankings based on marks awarded by the admin.",stats:"Performance across papers and students.",dates:A?"Publish the exam schedule.":"Upcoming exams.",notices:"Announcements shown to every student.",arc:"Papers whose deadline has passed.",set:"Site name and admins.",me:"Your profile, reminders and signed-in accounts."};
  if(!popSeen[m.u]){popSeen[m.u]=1;if(pref().pop!==false&&nextUp())popOn=true}
- const body={tests:A?adminPapers:studentTests,notes,students:adminStudents,subs:adminSubs,board,stats,dates,notices,arc:archive,set:settings,me:account}[tab]();
+ const body={tests:A?adminPapers:studentTests,students:adminStudents,subs:adminSubs,board,stats,dates,notices,arc:archive,set:settings,me:account}[tab]();
  app.innerHTML=`<div class="shell"><aside><div class="brand">${logo(22)}<span>${esc(site())}</span></div>${T.map(t=>`<button class="nav ${tab===t[0]?"on":""}" data-act="tab" data-id="${t[0]}">${t[1]}</button>`).join("")}
  <div class="acct"><div class="lbl">Accounts</div>${accts.map((a,i)=>`<button class="nav ${i===cur?"on":""}" data-act="sw" data-id="${i}">${esc(a.name||a.u)}${a.admin?" · admin":""}</button>`).join("")}<button class="nav" data-act="add">+ Add account</button></div></aside>
  <main><h2>${T.find(t=>t[0]===tab)[1]}</h2><p class="sub">${sub[tab]}</p>${body}</main></div>${corner()}${viewer()}${popup()}`;
@@ -228,17 +227,13 @@ function studentCard(p){
  if(running){st='<span class="pill wn">In progress</span>';act=`<button class="p" data-act="open" data-id="${p.id}">Open paper</button><span class="cd wn" data-end="${end}">${mmss(end-n)}</span>`}
  else if(!a&&early){st='<span class="pill">Upcoming</span>';act=`<span class="mu">Opens ${fmt(p.st)} · in </span><span class="cd" data-end="${p.st}">${mmss(p.st-n)}</span>`}
  else if(!a&&!over){st='<span class="pill ok">Open</span>';act=`<button class="p" data-act="start" data-id="${p.id}">Start test · ${p.mins} min</button>`}
- else if(!a&&over)st='<span class="pill bad">Missed · 0 marks</span>';else if(!a)st='<span class="pill bad">Missed</span>';else st='<span class="pill">Finished</span>';
- if(ad.reattempt==="offered")act=`<span class="mu">Admin offered a re-attempt.</span><button class="p" data-act="reattempt" data-id="${p.id}" data-choice="accept">Accept</button><button data-act="reattempt" data-id="${p.id}" data-choice="deny">Deny</button>`;
- if(ad.reattempt==="accepted"&&!a)act=`<button class="p" data-act="start" data-id="${p.id}">Start re-attempt · ${p.mins} min</button>`;
-
- const upl=a?(sub?`<span class="ok">Answer sheet submitted</span> · <a href="${F("sheet",sub.id)}" target="_blank" rel="noopener">view</a>`:`<b>Submit your answer sheet</b>${uploader("sheet:"+p.id,{hint:"A PDF, DOCX, or photos / scans (PNG, JPG, WebP). Photos are merged into one PDF in the order shown."})}<div class="row" style="margin-top:12px"><button class="p" data-act="upload" data-id="${p.id}">Merge &amp; submit</button><span class="mu">One file, up to 20 MB. Images merge into a PDF.</span></div>`):"";
+ else if(!a)st='<span class="pill bad">Missed</span>';else st='<span class="pill">Finished</span>';
+ const upl=a?(sub?`<span class="ok">Answer sheet submitted</span> · <a href="${F("sheet",sub.id)}" target="_blank" rel="noopener">view</a>`:`<b>Submit your answer sheet</b>${uploader("sheet:"+p.id,{hint:"A PDF, or photos / scans of your pages (PNG, JPG, WebP). Photos are merged into one PDF in the order shown."})}<div class="row" style="margin-top:12px"><button class="p" data-act="upload" data-id="${p.id}">Merge &amp; submit</button><span class="mu">One PDF, up to 20 MB.</span></div>`):"";
  const others=S.subs.filter(s=>s.pid===p.id&&s.u!==m.u&&(S.adm[s.id]||{}).v);
  const key=(p.kid&&(done||over))?`<a href="${F("key",p.id)}" target="_blank" rel="noopener">Answer key</a>`:"";
- const paperDownload=p.fileType&&p.fileType.includes("wordprocessingml")?`<a href="${F("paper",p.id)}">Download DOCX</a>`:"";
- return`<div class="card"><div class="row"><div class="sp"><h3>${esc(p.title)}</h3><div class="meta"><span>${p.mins} min</span><span>${p.max} marks</span>${p.st?`<span>Opens ${fmt(p.st)}</span>`:""}<span>Deadline ${fmt(p.dl)}</span>${key} ${paperDownload}</div></div>${st}</div>
+ return`<div class="card"><div class="row"><div class="sp"><h3>${esc(p.title)}</h3><div class="meta"><span>${p.mins} min</span><span>${p.max} marks</span>${p.st?`<span>Opens ${fmt(p.st)}</span>`:""}<span>Deadline ${fmt(p.dl)}</span>${key}</div></div>${st}</div>
  ${act?`<div class="row sec">${act}</div>`:""}${upl?`<div class="sec">${upl}</div>`:""}
- ${ad.marks!=null&&ad.marks!==""?`<div class="sec"><b>Score: ${esc(ad.marks)} / ${p.max}</b>${ad.rem?`<div class="mu" style="margin-top:4px">Remarks: ${esc(ad.rem)}</div>`:""}</div>`:(!a&&over&&ad.reattempt!=="accepted"?`<div class="sec"><b>Score: 0 / ${p.max}</b><div class="mu">Missed test — zero marks awarded.</div></div>`:"")}
+ ${ad.marks!=null&&ad.marks!==""?`<div class="sec"><b>Score: ${esc(ad.marks)} / ${p.max}</b>${ad.rem?`<div class="mu" style="margin-top:4px">Remarks: ${esc(ad.rem)}</div>`:""}</div>`:""}
  ${others.length?`<div class="sec mu">Shared answer sheets: ${others.map(s=>`<a href="${F("sheet",s.id)}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(" · ")}</div>`:""}</div>`}
 
 function paperForm(p){
@@ -246,13 +241,13 @@ function paperForm(p){
  return`<div class="card"><h3>${id?"Edit paper":"New paper"}</h3><p class="mu" style="margin:0">${id?"Change any detail. Leave the file areas empty to keep the current files.":"Fill in the details, add the question paper and publish."}</p>
  <div class="fs"><div class="fh">1 · Basics</div><div class="g"><div><label>Title</label><input id="pt" value="${esc(p.title)}" placeholder="e.g. Physics Test 4"></div><div><label>Time limit (minutes)</label><input id="pm" type="number" min="1" value="${p.mins||60}"></div><div><label>Maximum marks</label><input id="px" type="number" min="1" value="${p.max||100}"></div></div></div>
  <div class="fs"><div class="fh">2 · Schedule</div><div class="g"><div><label>Opens at (optional)</label><input id="ps" type="datetime-local" value="${loc(p.st)}"><div class="mu" style="margin-top:4px">Students can't start before this.</div></div><div><label>Deadline</label><input id="pd" type="datetime-local" value="${loc(p.dl)}"><div class="mu" style="margin-top:4px">Nobody can start after this, and the paper locks.</div></div></div></div>
- <div class="fs"><div class="fh">3 · Files</div><div class="g2"><div><label>Question paper</label>${uploader("paper",{hint:"A PDF, DOCX, or images of the pages (merged into one PDF automatically).",existing:!!(p.hasPdf)})}</div><div><label>Answer key (optional)</label>${uploader("key",{hint:"Shown to students after they finish or after the deadline.",existing:!!(p.hasKey)})}</div></div></div>
+ <div class="fs"><div class="fh">3 · Files</div><div class="g2"><div><label>Question paper</label>${uploader("paper",{hint:"A PDF, or images of the pages (merged into one PDF automatically).",existing:!!(p.hasPdf)})}</div><div><label>Answer key (optional)</label>${uploader("key",{hint:"Shown to students after they finish or after the deadline.",existing:!!(p.hasKey)})}</div></div></div>
  <div class="fs"><div class="fh">4 · Access</div><div class="chk"><label><input type="checkbox" id="pall" ${!p.to?"checked":""}> All students</label>${S.users.map(u=>`<label><input type="checkbox" class="pto" value="${esc(u.id)}" ${p.to&&p.to.includes(u.id)?"checked":""}> ${esc(u.name)}</label>`).join("")}</div><div class="mu" style="margin-top:6px">Tick "All students" for everyone, or untick it and choose specific students.</div></div>
  <div class="row sec"><button class="p" data-act="savepaper" data-id="${id}">${id?"Save changes":"Publish paper"}</button><button data-act="cancelp">Cancel</button></div></div>`}
 function adminPapers(){
  if(editId!==null)return paperForm(editId==="new"?{}:S.papers.find(p=>p.id===editId)||{});
  return`<div class="row" style="margin-bottom:14px"><button class="p" data-act="newp">+ New paper</button></div>`+(S.papers.map(p=>`<div class="card"><div class="row"><div class="sp"><h3>${esc(p.title)}</h3><div class="meta"><span>${p.mins} min</span><span>${p.max} marks</span>${p.st?`<span>Opens ${fmt(p.st)}</span>`:""}<span>Deadline ${fmt(p.dl)}</span><span>${p.to?p.to.length+" students":"All students"}</span></div></div>
- ${p.fileType&&p.fileType.includes("wordprocessingml")?`<a href="${F("paper",p.id)}">Download DOCX</a>`:`<button data-act="adminview" data-id="${p.id}">Open</button>`}<button data-act="editp" data-id="${p.id}">Edit</button><button class="d" data-act="delpaper" data-id="${p.id}">Delete</button></div></div>`).join("")||'<p class="mu">No papers yet.</p>')}
+ <button data-act="adminview" data-id="${p.id}">Open</button><button data-act="editp" data-id="${p.id}">Edit</button><button class="d" data-act="delpaper" data-id="${p.id}">Delete</button></div></div>`).join("")||'<p class="mu">No papers yet.</p>')}
 
 const marked=()=>S.marks.map(x=>({s:{u:x.u,pid:x.pid,id:x.k},a:{marks:x.marks},p:{id:x.pid,max:x.max}}));
 function totals(){const t={};marked().forEach(x=>{const o=t[x.s.u]||(t[x.s.u]={u:x.s.u,n:uname(x.s.u),m:0,x:0,c:0});o.m+=+x.a.marks;o.x+=x.p.max;o.c++});return Object.values(t).sort((a,b)=>b.m/b.x-a.m/a.x)}
@@ -276,27 +271,11 @@ function adminStudents(){
  <div class="card scroll"><table><tr><th>Name</th><th>Username</th><th>New password</th><th>Avg</th><th></th></tr>${S.users.map(u=>`<tr><td><input id="n_${esc(u.id)}" value="${esc(u.name)}" style="width:140px"></td><td>${esc(u.id)}</td><td><input id="p_${esc(u.id)}" placeholder="unchanged" style="width:120px"></td><td>${T[u.id]?(T[u.id].m/T[u.id].x*100).toFixed(0)+"%":"—"}</td><td style="text-align:right;white-space:nowrap"><button data-act="stusave" data-id="${esc(u.id)}">Save</button> <button class="d" data-act="delstu" data-id="${esc(u.id)}">Remove</button></td></tr>`).join("")||'<tr><td colspan="5" class="mu">No students yet.</td></tr>'}</table></div>`}
 
 function adminSubs(){
- return S.papers.map(p=>{const ks=[...new Set([...Object.keys(S.att).filter(k=>k.startsWith(p.id+"_")),...(Date.now()>=p.dl?S.users.filter(u=>!p.to||p.to.includes(u.id)).map(u=>p.id+"_"+u.id):[])])];
+ return S.papers.map(p=>{const ks=Object.keys(S.att).filter(k=>k.startsWith(p.id+"_"));
  return`<div class="card scroll"><h3>${esc(p.title)} <span class="mu">· out of ${p.max}</span></h3><table><tr><th>Student</th><th>Sheet</th><th>Marks</th><th>Remarks</th><th>Visible</th><th></th></tr>${ks.map(k=>{const u=k.slice(p.id.length+1),s=S.subs.find(s=>s.id===k),a=S.adm[k]||{},e=esc(k);return`<tr><td>${esc(uname(u))}</td><td>${s?`<a href="${F("sheet",s.id)}" target="_blank" rel="noopener">Open</a>`:'<span class="mu">pending</span>'}</td>
- <td><input id="m_${e}" type="number" style="width:76px" value="${esc(a.marks==null?(S.subs.find(s=>s.id===k)? "":(Date.now()>=p.dl?"0":"")):a.marks)}"></td><td><input id="r_${e}" style="width:170px" value="${esc(a.rem||"")}"></td>
+ <td><input id="m_${e}" type="number" style="width:76px" value="${esc(a.marks==null?"":a.marks)}"></td><td><input id="r_${e}" style="width:170px" value="${esc(a.rem||"")}"></td>
  <td><button class="${a.v?"on":""}" data-act="vis" data-id="${e}">${a.v?"Shared":"Admin only"}</button></td>
- <td style="white-space:nowrap"><button data-act="marks" data-id="${e}">Save</button> <button data-act="offer" data-id="${e}">${a.reattempt==="offered"?"Offered":"Offer re-attempt"}</button></td></tr>`}).join("")||'<tr><td colspan="6" class="mu">No attempts yet.</td></tr>'}</table></div>`}).join("")||'<p class="mu">No papers yet.</p>'}
-
-
-function notes(){
- const visible=(S.notes||[]).filter(n=>isA()||!n.to||n.to.includes(me().u));
- const upload=isA()?`<div class="card"><h3>Upload study notes</h3>
- <div class="g" style="margin-top:12px"><div><label>Title</label><input id="ntitle" placeholder="e.g. Light - Revision Notes"></div>
- <div><label>File</label><input id="nfile" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*"></div></div>
- <div class="chk" style="margin-top:12px"><label><input type="checkbox" id="nall" checked> All students</label>
- ${S.users.map(u=>`<label><input type="checkbox" class="nto" value="${esc(u.id)}"> ${esc(u.name)}</label>`).join("")}</div>
- <div class="row sec"><button class="p" data-act="addnote">Upload notes</button></div>
- <div class="mu">PDF, DOCX, PNG, JPG, WebP or GIF · Max 20 MB.</div></div>`:"";
- const list=visible.map(n=>`<div class="card row"><div class="sp"><h3>${esc(n.title)}</h3><div class="meta"><span>${esc(n.name)}</span><span>${fmt(n.at)}</span></div></div>
- <a href="${F("notes",n.id)}" target="_blank" rel="noopener">Open / download</a>
- ${isA()?`<button class="d" data-act="delnote" data-id="${esc(n.id)}">Delete</button>`:""}</div>`).join("");
- return upload+(list||'<p class="mu">No notes have been uploaded yet.</p>');
-}
+ <td style="white-space:nowrap"><button data-act="marks" data-id="${e}">Save</button> <button class="d" data-act="reset" data-id="${e}">Re-attempt</button></td></tr>`}).join("")||'<tr><td colspan="6" class="mu">No attempts yet.</td></tr>'}</table></div>`}).join("")||'<p class="mu">No papers yet.</p>'}
 
 function dates(){
  const n=Date.now(),L=[...S.sched.map(x=>({id:x.id,s:1,t:x.title,at:x.at,note:x.note})),...S.papers.filter(p=>p.st&&vis(p)).map(p=>({t:p.title+" opens",at:p.st}))].sort((a,b)=>a.at-b.at);
@@ -383,20 +362,7 @@ document.addEventListener("click",async ev=>{
  if(act==="delstu"){await C("users").doc(id).delete();return toast("Student removed")}
  if(act==="marks"){await C("adm").doc(id).set({...(S.adm[id]||{}),marks:val("m_"+id),rem:val("r_"+id)});return toast("Saved")}
  if(act==="vis"){await C("adm").doc(id).set({...(S.adm[id]||{}),v:!(S.adm[id]||{}).v});return}
- if(act==="offer"){await C("adm").doc(id).set({...S.adm[id],reattempt:"offered"});return toast("Re-attempt offered to student")}
- if(act==="reattempt"){const pid=id,k=pid+"_"+m.u,choice=b.dataset.choice;await C("adm").doc(k).set({reattempt:choice});await load();return toast(choice==="accept"?"Re-attempt accepted":"Re-attempt denied")}
-
- if(act==="addnote"){
-  const title=val("ntitle"),file=document.getElementById("nfile")?.files?.[0];
-  if(!title||!file)return toast("Enter a title and choose a file");
-  const all=document.getElementById("nall").checked,to=all?null:[...document.querySelectorAll(".nto:checked")].map(x=>x.value);
-  if(!all&&!to.length)return toast("Select at least one student");
-  const nid=Date.now().toString(36),name=file.name;
-  await C("notes").doc(nid).set({title,name,type:file.type||"application/octet-stream",to});
-  try{await uploadBlob("notes",nid,file,()=>{})}catch(e){await C("notes").doc(nid).delete();throw e}
-  await load();return toast("Notes uploaded");
- }
- if(act==="delnote"){await C("notes").doc(id).delete();return toast("Notes deleted")}
+ if(act==="reset"){await C("att").doc(id).delete();await C("subs").doc(id).delete();await C("adm").doc(id).delete();return toast("Attempt reset. The student can start again.")}
  if(act==="adddate"){const t=val("dt"),d=val("dd");if(!t||!d)return toast("Title and date are required");await C("sched").doc(Date.now().toString(36)).set({title:t,at:new Date(d).getTime(),note:val("dn")});return toast("Added")}
  if(act==="deldate"){await C("sched").doc(id).delete();return}
  if(act==="addann"){const t=val("an_t");if(!t)return;await C("ann").doc(Date.now().toString(36)).set({text:t,at:Date.now()});return toast("Posted")}
@@ -411,10 +377,10 @@ document.addEventListener("click",async ev=>{
    const j=await C("admins").doc(u).set({name:n,pw:p,from:m.u});if(j.tok){m.tok=j.tok}m.u=u}
   else await C("me").doc(m.u).set({name:n,pw:p});
   m.name=n;save();await load();return toast("Profile updated")}
- if(act==="dl"&&P)return dlFile(F("paper",P.id),P.title+(P.fileType&&P.fileType.includes("wordprocessingml")?".docx":".pdf"));
- if(act==="dlk"&&P)return dlFile(F("key",P.id),P.title+" - key"+(P.keyType&&P.keyType.includes("wordprocessingml")?".docx":".pdf"));
+ if(act==="dl"&&P)return dlFile(F("paper",P.id),P.title+".pdf");
+ if(act==="dlk"&&P)return dlFile(F("key",P.id),P.title+" - key.pdf");
  if(act==="zip"){if(!window.JSZip)return toast("ZIP is unavailable here");const z=new JSZip(),n=Date.now();b.disabled=true;b.textContent="Preparing…";
-  for(const p of S.papers.filter(p=>vis(p)&&(isA()||n>=p.dl))){z.file(p.title.replace(/[\\/:*?"<>|]/g,"_")+(p.fileType&&p.fileType.includes("wordprocessingml")?".docx":".pdf"),await blob(F("paper",p.id)));if(p.kid)z.file(p.title.replace(/[\\/:*?"<>|]/g,"_")+" - key"+(p.keyType&&p.keyType.includes("wordprocessingml")?".docx":".pdf"),await blob(F("key",p.id)))}
+  for(const p of S.papers.filter(p=>vis(p)&&(isA()||n>=p.dl))){z.file(p.title.replace(/[\\/:*?"<>|]/g,"_")+".pdf",await blob(F("paper",p.id)));if(p.kid)z.file(p.title.replace(/[\\/:*?"<>|]/g,"_")+" - key.pdf",await blob(F("key",p.id)))}
   saveBlob(await z.generateAsync({type:"blob"}),site()+" papers.zip");return render(true)}
  }catch(e){toast("Error: "+(e&&e.message||"something went wrong"));render(true)}
 });
