@@ -282,6 +282,22 @@ function adminSubs(){
  <td><button class="${a.v?"on":""}" data-act="vis" data-id="${e}">${a.v?"Shared":"Admin only"}</button></td>
  <td style="white-space:nowrap"><button data-act="marks" data-id="${e}">Save</button> <button data-act="offer" data-id="${e}">${a.reattempt==="offered"?"Offered":"Offer re-attempt"}</button></td></tr>`}).join("")||'<tr><td colspan="6" class="mu">No attempts yet.</td></tr>'}</table></div>`}).join("")||'<p class="mu">No papers yet.</p>'}
 
+
+function notes(){
+ const visible=(S.notes||[]).filter(n=>isA()||!n.to||n.to.includes(me().u));
+ const upload=isA()?`<div class="card"><h3>Upload study notes</h3>
+ <div class="g" style="margin-top:12px"><div><label>Title</label><input id="ntitle" placeholder="e.g. Light - Revision Notes"></div>
+ <div><label>File</label><input id="nfile" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*"></div></div>
+ <div class="chk" style="margin-top:12px"><label><input type="checkbox" id="nall" checked> All students</label>
+ ${S.users.map(u=>`<label><input type="checkbox" class="nto" value="${esc(u.id)}"> ${esc(u.name)}</label>`).join("")}</div>
+ <div class="row sec"><button class="p" data-act="addnote">Upload notes</button></div>
+ <div class="mu">PDF, DOCX, PNG, JPG, WebP or GIF · Max 20 MB.</div></div>`:"";
+ const list=visible.map(n=>`<div class="card row"><div class="sp"><h3>${esc(n.title)}</h3><div class="meta"><span>${esc(n.name)}</span><span>${fmt(n.at)}</span></div></div>
+ <a href="${F("notes",n.id)}" target="_blank" rel="noopener">Open / download</a>
+ ${isA()?`<button class="d" data-act="delnote" data-id="${esc(n.id)}">Delete</button>`:""}</div>`).join("");
+ return upload+(list||'<p class="mu">No notes have been uploaded yet.</p>');
+}
+
 function dates(){
  const n=Date.now(),L=[...S.sched.map(x=>({id:x.id,s:1,t:x.title,at:x.at,note:x.note})),...S.papers.filter(p=>p.st&&vis(p)).map(p=>({t:p.title+" opens",at:p.st}))].sort((a,b)=>a.at-b.at);
  return(isA()?`<div class="card"><h3>Add to datesheet</h3><div class="g" style="margin-top:12px"><div><label>Title</label><input id="dt" placeholder="e.g. Chemistry Test"></div><div><label>Date & time</label><input id="dd" type="datetime-local"></div><div><label>Note (optional)</label><input id="dn"></div></div><div class="row sec"><button class="p" data-act="adddate">Add</button></div></div>`:"")+
