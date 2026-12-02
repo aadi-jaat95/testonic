@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Testonic</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-8 -8 138 116'%3E%3Cpath fill='%231f5f4a' d='M0 0H122L94.8 24.2H61.5V46L55 51L38.5 38V24.3H0ZM121.5 20.2L54.8 65.1L38.3 53.1V100L94.3 51.2Z'/%3E%3C/svg%3E">
-<script src="jszip.min.js"></script>
+<script src="jszip.min.js"></script><script src="pdf.min.js"></script><script src="docx-preview.min.js"></script>
 <style>
 :root{--bg:#f5f2ea;--sb:#ebe7db;--cd:#fffdf8;--tx:#1e2420;--mu:#707669;--bd:#dcd7c7;--ac:#1f5f4a;--ac2:#fff;--ok:#2e7d4f;--bad:#b3392c;--wn:#a86a10;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111513;--sb:#181d1a;--cd:#1a201d;--tx:#e8ece6;--mu:#94a095;--bd:#2b332e;--ac:#6fcfa3;--ac2:#0d1a13;--ok:#6fcfa3;--bad:#ef8a7c;--wn:#e0b25c;color-scheme:dark}}
@@ -73,12 +73,14 @@ button.big{padding:12px 24px;font-size:15px;border-radius:9px}button.link{border
 .fs{margin-top:22px}.fh{font:600 15px Georgia,serif;margin-bottom:12px;padding-bottom:6px;border-bottom:1px solid var(--bd)}.g2{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
 .pal{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-top:14px}.sw{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:10px}.sw.on{outline:2px solid var(--ac)}.chips{display:flex}.chips i{width:26px;height:26px;border-radius:50%;border:1px solid var(--bd);margin-right:-6px}
 .mock{transform:none!important}.flow{padding:24px}.st{display:flex;gap:14px;position:relative;padding-bottom:20px}.st:last-child{padding-bottom:0}.dot{width:28px;height:28px;border-radius:50%;background:var(--ac);color:var(--ac2);display:grid;place-items:center;font-size:13px;font-weight:700;flex:none}.st:not(:last-child)::before{content:"";position:absolute;left:13.5px;top:30px;bottom:2px;width:1px;background:var(--bd)}
+.vb{flex:1;overflow:auto;padding:12px;background:var(--sb);-webkit-overflow-scrolling:touch}.vb canvas.pg{display:block;margin:0 auto 12px;box-shadow:0 1px 8px rgba(0,0,0,.18);background:#fff}.vi{display:block;margin:0 auto;width:100%}.vdoc{margin:0 auto}.vdoc .docx-wrapper{background:transparent!important;padding:0!important}
+.meta a[data-act],td a[data-act],.sec a[data-act]{color:var(--ac);text-decoration:underline}
 </style></head><body>
 <button id="tb" data-act="theme" title="Light / dark">&#9680;</button>
 <div id="app"></div><div id="toast"></div>
 <script>
 let loadErr="",page="home",lastState="",loadedOnce=false,pub={},accts=[],cur=0,tab="tests",view=null,adding=false,editId=null,popOn=false,cornerHid=false;const popSeen={};
-const S={users:[],admins:[],papers:[],att:{},subs:[],adm:{},set:{},ann:[],sched:[],prefs:{},marks:[]};
+const S={users:[],admins:[],papers:[],att:{},subs:[],adm:{},set:{},ann:[],sched:[],prefs:{},marks:[],notes:[],rea:{},ext:{}};
 const app=document.getElementById("app");
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("ts::"+s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -100,7 +102,8 @@ function landing(){const n=esc(site()),F=[["Timed papers","Students start a pape
  <section class="ls cta"><h2>Ready to begin?</h2><p class="mu">Sign in with the credentials from your admin.</p><button class="p big" data-act="gosign">Sign in</button></section>
  <footer class="lf">${logo(18)}<span>&copy; ${new Date().getFullYear()} ${n}. Accounts are created by your admin.</span></footer></div>`}
 const me=()=>accts[cur]||null,isA=()=>me()&&me().admin,site=()=>S.set.site||pub.site||"Testonic";
-const endOf=(p,a)=>a?Math.min(a.start+p.mins*6e4,p.dl):0;
+function dlOf(p,k){return(k&&S.ext[k]&&S.ext[k].until)||p.dl}
+const endOf=(p,a,k)=>a?Math.min(a.start+p.mins*6e4,dlOf(p,k)):0;
 const F=(k,id)=>"/api/file/"+k+"/"+encodeURIComponent(id)+"?t="+encodeURIComponent(me().tok),val=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
 const pref=()=>S.prefs[me().u]||{};
 const vis=p=>isA()||!p.to||p.to.includes(me().u);
@@ -122,15 +125,16 @@ const C=n=>({doc:id=>({set:async d=>{const j=await api("doc",{method:"POST",body
 const PEND={},UPS={},UPO={};let PREV=null;
 const fsz=b=>b>=1e6?(b/1e6).toFixed(1)+" MB":Math.max(1,Math.round(b/1e3))+" KB";
 function uploader(ctx,o){UPO[ctx]=o;const L=PEND[ctx]||[],U=UPS[ctx],imgs=L.filter(x=>x.url).length,tot=L.reduce((a,x)=>a+x.file.size,0);
- return`<div class="up" data-ctx="${ctx}"><div class="dz" data-act="pick" data-ctx="${ctx}"><div class="dzi">+</div><div><b>${L.length?"Add more files":"Drop files here or click to browse"}</b><div class="mu">${o.hint}</div></div></div><input type="file" class="fin" data-ctx="${ctx}" multiple accept="application/pdf,image/*" hidden>
- ${L.length?`<div class="thumbs">${L.map((x,i)=>`<div class="th">${x.url?`<img src="${x.url}" alt="">`:'<div class="pdfi">PDF</div>'}<div class="tn" title="${esc(x.file.name)}">${i+1}. ${esc(x.file.name)}</div><div class="mu">${fsz(x.file.size)}</div><div class="tb"><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="-1" title="Move earlier">&larr;</button><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="1" title="Move later">&rarr;</button><button class="d" data-act="rm" data-ctx="${ctx}" data-i="${i}" title="Remove">&times;</button></div></div>`).join("")}</div>
+ return`<div class="up" data-ctx="${ctx}"><div class="dz" data-act="pick" data-ctx="${ctx}"><div class="dzi">+</div><div><b>${L.length?"Add more files":"Drop files here or click to browse"}</b><div class="mu">${o.hint}</div></div></div><input type="file" class="fin" data-ctx="${ctx}" multiple accept="application/pdf,image/*,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+ ${L.length?`<div class="thumbs">${L.map((x,i)=>`<div class="th">${x.url?`<img src="${x.url}" alt="">`:`<div class="pdfi">${/\.docx$/i.test(x.file.name)?"DOCX":"PDF"}</div>`}<div class="tn" title="${esc(x.file.name)}">${i+1}. ${esc(x.file.name)}</div><div class="mu">${fsz(x.file.size)}</div><div class="tb"><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="-1" title="Move earlier">&larr;</button><button data-act="mv" data-ctx="${ctx}" data-i="${i}" data-d="1" title="Move later">&rarr;</button><button class="d" data-act="rm" data-ctx="${ctx}" data-i="${i}" title="Remove">&times;</button></div></div>`).join("")}</div>
  <div class="mu">${L.length} file${L.length>1?"s":""} · ${fsz(tot)} · ${imgs?`${imgs} page${imgs>1?"s":""} will be merged into one PDF in this order`:"uploaded as it is"}</div>`:(o.existing?'<div class="mu" style="margin-top:8px">A file is already uploaded. Add a new one only if you want to replace it.</div>':"")}
  ${U?`<div class="mu" style="margin-top:8px">${esc(U.label)}</div><div class="prog"><i style="width:${Math.round(U.p*100)}%"></i></div>`:""}</div>`}
 function refreshUp(ctx){const e=document.querySelector('.up[data-ctx="'+ctx+'"]');if(e&&UPO[ctx])e.outerHTML=uploader(ctx,UPO[ctx])}
 function clearPend(...c){c.forEach(k=>{(PEND[k]||[]).forEach(x=>x.url&&URL.revokeObjectURL(x.url));delete PEND[k]})}
-function addFiles(ctx,fs){let L=PEND[ctx]||[];const ok=fs.filter(f=>f.type==="application/pdf"||f.type.startsWith("image/"));if(ok.length<fs.length)toast("Some files were skipped. Only PDFs and images are allowed.");
- const N=[...L,...ok.map(f=>({file:f,url:f.type.startsWith("image/")?URL.createObjectURL(f):""}))];
- if(N.some(x=>!x.url)&&N.length>1){N.forEach(x=>{if(!L.includes(x)&&x.url)URL.revokeObjectURL(x.url)});return toast("Use either one PDF on its own, or images only (they get merged into one PDF).")}
+const DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.document",ftype=f=>/\.docx$/i.test(f.name)?DOCX:f.type,isAllowed=f=>{const t=ftype(f);return t==="application/pdf"||t===DOCX||t.startsWith("image/")};
+function addFiles(ctx,fs){let L=PEND[ctx]||[];const ok=fs.filter(isAllowed);if(ok.length<fs.length)toast("Some files were skipped. Only PDF, Word (.docx) and image files are allowed.");
+ const N=[...L,...ok.map(f=>({file:f,url:ftype(f).startsWith("image/")?URL.createObjectURL(f):""}))];
+ if(N.some(x=>!x.url)&&N.length>1){N.forEach(x=>{if(!L.includes(x)&&x.url)URL.revokeObjectURL(x.url)});return toast("Use one PDF or Word file on its own, or images only (they get merged into one PDF).")}
  PEND[ctx]=N;refreshUp(ctx)}
 const setUp=(ctx,label,p)=>{UPS[ctx]={label,p};refreshUp(ctx)};
 async function toJpeg(file){let bmp;try{bmp=await createImageBitmap(file,{imageOrientation:"from-image"})}catch(e){bmp=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error("Can't read image "+file.name));im.src=URL.createObjectURL(file)})}
@@ -149,7 +153,7 @@ function makePdf(pages){const enc=new TextEncoder(),parts=[],offs=[];let len=0;c
  const xr=len,total=3*n+3;push(`xref\n0 ${total}\n0000000000 65535 f \n`);for(let id=1;id<total;id++)push(String(offs[id]).padStart(10,"0")+" 00000 n \n");
  push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`);return new Blob(parts,{type:"application/pdf"})}
 async function buildPdf(ctx){const L=PEND[ctx]||[];if(!L.length)throw new Error("Add a file first");
- if(L.length===1&&!L[0].url)return L[0].file;
+ if(L.length===1&&!L[0].url)return new Blob([L[0].file],{type:ftype(L[0].file)});
  const pages=[];for(let i=0;i<L.length;i++){setUp(ctx,`Preparing page ${i+1} of ${L.length}…`,i/L.length);pages.push(await toJpeg(L[i].file))}
  setUp(ctx,"Merging into one PDF…",1);const pdf=makePdf(pages);if(pdf.size>20e6)throw new Error("The merged PDF is "+fsz(pdf.size)+", over the 20 MB limit. Remove some pages.");return pdf}
 function uploadBlob(kind,id,blob,onp){return new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open("POST","/api/upload?kind="+kind+"&id="+encodeURIComponent(id));x.setRequestHeader("authorization",tokH().authorization);x.setRequestHeader("content-type",blob.type||"application/octet-stream");
@@ -183,8 +187,9 @@ document.addEventListener("input",e=>{if(e.target.id==="acc"){PREV={...(themeNow
 function saveBlob(b,name){const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 (async()=>{try{pub=await(await fetch("/api/public")).json()}catch(e){}await load();render();setInterval(()=>{if(!document.hidden)load()},20000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});setInterval(tick,1000)})();
 function tick(){const n=Date.now();let re=false;
- document.querySelectorAll(".cd").forEach(e=>{const r=+e.dataset.end-n;e.textContent=mmss(r);if(r<=0&&!e.dataset.done){e.dataset.done=1;re=true}});
- if(re)render(!!view)}
+ document.querySelectorAll(".cd[data-end]").forEach(e=>{const r=+e.dataset.end-n;e.textContent=mmss(r);if(r<=0&&!e.dataset.done){e.dataset.done=1;re=true}});
+ if(VW&&VW.end&&!VW.locked){const r=VW.end-n,e=document.getElementById("vcd");if(e)e.textContent=mmss(r);if(r<=0)vlock()}
+ if(re)render()}
 function nextUp(){const n=Date.now(),L=[];
  S.papers.filter(p=>vis(p)&&p.st>n).forEach(p=>L.push({t:p.title+" opens",at:p.st}));
  S.sched.filter(x=>x.at>n).forEach(x=>L.push({t:x.title,at:x.at}));
@@ -200,48 +205,81 @@ function render(force){
  if(me()&&!ready()){app.innerHTML=loadErr?`<div class="login"><h1 style="font-size:26px">Couldn't load your data</h1><p class="mu">${esc(loadErr)}</p><div class="row"><button class="p" data-act="retry">Retry</button><button data-act="out" data-id="${cur}">Sign out</button></div><p class="mu" style="margin-top:18px">Admin: open /api/health on this site to see the backend status.</p></div>`:'<p class="mu" style="text-align:center;margin-top:25vh">Loading…</p>';return}
 if(!me()||adding){app.innerHTML=(adding||page==="signin")?signin():landing();return}
  const A=isA(),m=me();
- const T=A?[["tests","Papers"],["students","Students"],["subs","Submissions"],["board","Leaderboard"],["stats","Analytics"],["dates","Datesheet"],["notices","Notices"],["arc","Archive"],["set","Settings"],["me","Account"]]:[["tests","Tests"],["dates","Datesheet"],["board","Leaderboard"],["arc","Archive"],["me","Account"]];
+ const T=A?[["tests","Papers"],["students","Students"],["subs","Submissions"],["board","Leaderboard"],["stats","Analytics"],["dates","Datesheet"],["notes","Notes"],["notices","Notices"],["arc","Archive"],["set","Settings"],["me","Account"]]:[["tests","Tests"],["notes","Notes"],["dates","Datesheet"],["board","Leaderboard"],["arc","Archive"],["me","Account"]];
  if(!T.some(t=>t[0]===tab))tab="tests";
- const sub={tests:A?"Create, edit and schedule papers.":"Start a test while it is open, then submit your answer sheet.",students:"Create logins, rename students and reset passwords.",subs:"Check answer sheets, award marks, add remarks and allow re-attempts.",board:"Rankings based on marks awarded by the admin.",stats:"Performance across papers and students.",dates:A?"Publish the exam schedule.":"Upcoming exams.",notices:"Announcements shown to every student.",arc:"Papers whose deadline has passed.",set:"Site name and admins.",me:"Your profile, reminders and signed-in accounts."};
+ const sub={notes:"Chapter notes and study material shared by your admin.",tests:A?"Create, edit and schedule papers.":"Start a test while it is open, then submit your answer sheet.",students:"Create logins, rename students and reset passwords.",subs:"Check answer sheets, award marks, add remarks and allow re-attempts.",board:"Rankings based on marks awarded by the admin.",stats:"Performance across papers and students.",dates:A?"Publish the exam schedule.":"Upcoming exams.",notices:"Announcements shown to every student.",arc:"Papers whose deadline has passed.",set:"Site name and admins.",me:"Your profile, reminders and signed-in accounts."};
  if(!popSeen[m.u]){popSeen[m.u]=1;if(pref().pop!==false&&nextUp())popOn=true}
- const body={tests:A?adminPapers:studentTests,students:adminStudents,subs:adminSubs,board,stats,dates,notices,arc:archive,set:settings,me:account}[tab]();
+ const body={notes:notesPage,tests:A?adminPapers:studentTests,students:adminStudents,subs:adminSubs,board,stats,dates,notices,arc:archive,set:settings,me:account}[tab]();
  app.innerHTML=`<div class="shell"><aside><div class="brand">${logo(22)}<span>${esc(site())}</span></div>${T.map(t=>`<button class="nav ${tab===t[0]?"on":""}" data-act="tab" data-id="${t[0]}">${t[1]}</button>`).join("")}
  <div class="acct"><div class="lbl">Accounts</div>${accts.map((a,i)=>`<button class="nav ${i===cur?"on":""}" data-act="sw" data-id="${i}">${esc(a.name||a.u)}${a.admin?" · admin":""}</button>`).join("")}<button class="nav" data-act="add">+ Add account</button></div></aside>
- <main><h2>${T.find(t=>t[0]===tab)[1]}</h2><p class="sub">${sub[tab]}</p>${body}</main></div>${corner()}${viewer()}${popup()}`;
+ <main><h2>${T.find(t=>t[0]===tab)[1]}</h2><p class="sub">${sub[tab]}</p>${body}</main></div>${corner()}${popup()}${raModal()}`;
 }
 function corner(){const n=nextUp();if(!n||cornerHid||pref().corner===false)return"";
  return`<div class="corner"><button data-act="hidec">&times;</button><div class="lbl" style="padding:0">Next up</div><b>${esc(n.t)}</b><div class="meta">${fmt(n.at)}</div><div class="cd wn" data-end="${n.at}">${mmss(n.at-Date.now())}</div></div>`}
 function popup(){const n=nextUp();if(!popOn||!n)return"";
  return`<div class="mask"><div class="pop"><div class="lbl" style="padding:0">Upcoming test</div><h3 style="font-size:22px;margin:4px 0">${esc(n.t)}</h3><p class="mu">${fmt(n.at)}</p><div class="cd wn" data-end="${n.at}">${mmss(n.at-Date.now())}</div><div class="row sec"><button class="p" data-act="closepop">Got it</button><button data-act="nopop">Don't show again</button></div></div></div>`}
-function viewer(){
- if(!view)return"";const n=Date.now();
- if(view.end&&n>=view.end)return`<div class="ov"><div class="bar"><b>${esc(view.t)}</b><span class="sp"></span><button data-act="close">Close</button></div><div class="lock"><div><h3 class="bad">Time is up</h3><p class="mu">This paper is now locked.</p></div></div></div>`;
- return`<div class="ov"><div class="bar"><b>${esc(view.t)}</b><span class="sp"></span>${view.end?`<span class="cd" data-end="${view.end}">${mmss(view.end-n)}</span>`:""}<button data-act="close" style="margin-right:46px">Close</button></div><iframe src="${esc(view.u)}#toolbar=0&navpanes=0" title="paper"></iframe></div>`}
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc="/pdf.worker.min.js";
+let VW=null,RA=null;
+const vtype=t=>t.includes("pdf")?"pdf":t.startsWith("image/")?"img":t.includes("wordprocessingml")?"docx":"other";
+const extOf=b=>b.type.includes("pdf")?".pdf":b.type.includes("wordprocessingml")?".docx":b.type.startsWith("image/")?".jpg":"";
+function vclose(){const e=document.getElementById("vwrap");if(e)e.remove();if(VW){if(VW.pdf){try{VW.pdf.destroy()}catch(x){}}if(VW.obj)URL.revokeObjectURL(VW.obj)}VW=null;document.body.style.overflow=""}
+function vlock(){if(!VW)return;if(VW.pdf){try{VW.pdf.destroy()}catch(x){}}VW.pdf=null;VW.blob=null;if(VW.obj)URL.revokeObjectURL(VW.obj);VW.obj=null;VW.locked=true;
+ const b=document.getElementById("vbody");if(b)b.innerHTML='<div class="lock"><div><h3 class="bad">Time is up</h3><p class="mu">This paper is now locked.</p></div></div>';
+ document.querySelectorAll("#vwrap .vz").forEach(x=>x.remove())}
+async function openViewer(t,u,o){vclose();o=o||{};
+ const w=document.createElement("div");w.id="vwrap";w.className="ov";
+ w.innerHTML=`<div class="bar"><b class="vt">${esc(t)}</b><span class="sp"></span>${o.end?'<span class="cd" id="vcd"></span>':""}${o.dl?'<button data-act="vdl">Download</button>':""}<button class="vz" data-act="vzo">&minus;</button><button class="vz" data-act="vzi">+</button><button data-act="vclose" style="margin-right:46px">Close</button></div><div class="vb" id="vbody"><p class="mu" style="text-align:center;margin-top:40px">Loading…</p></div>`;
+ document.body.appendChild(w);document.body.style.overflow="hidden";
+ const V=VW={t,u,o,z:1,end:o.end||0,gen:0};
+ if(V.end&&Date.now()>=V.end)return vlock();
+ try{const r=await fetch(u);if(!r.ok){let j={};try{j=await r.json()}catch(e){}throw new Error(j.error||"Could not open this file")}
+  const ct=(r.headers.get("content-type")||"").split(";")[0],ab=await r.arrayBuffer();if(VW!==V||V.locked)return;
+  V.type=vtype(ct);V.blob=new Blob([ab],{type:ct});const b=document.getElementById("vbody");b.innerHTML="";
+  if(V.type==="pdf"){V.pdf=await pdfjsLib.getDocument({data:ab}).promise;if(VW!==V||V.locked)return;await vdraw()}
+  else if(V.type==="img"){V.obj=URL.createObjectURL(V.blob);b.innerHTML=`<img class="vi" src="${V.obj}" alt="">`}
+  else if(V.type==="docx"){const c=document.createElement("div");c.className="vdoc";b.appendChild(c);await docx.renderAsync(ab,c,null,{inWrapper:true,ignoreWidth:false})}
+  else b.innerHTML='<div class="lock"><div><h3>Preview not available</h3><p class="mu">Use the Download button if it is shown.</p></div></div>';
+ }catch(e){if(VW===V){const b=document.getElementById("vbody");if(b)b.innerHTML=`<div class="lock"><div><h3 class="bad">Couldn't open the file</h3><p class="mu">${esc(e.message||"Try again")}</p></div></div>`}}}
+async function vdraw(){const V=VW;if(!V||!V.pdf)return;const gen=++V.gen,b=document.getElementById("vbody");b.innerHTML="";const cw=Math.max(240,b.clientWidth-24)*V.z,dpr=Math.min(window.devicePixelRatio||1,2);
+ for(let i=1;i<=V.pdf.numPages;i++){if(VW!==V||V.gen!==gen||V.locked)return;const pg=await V.pdf.getPage(i),sc=cw/pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:sc*dpr}),c=document.createElement("canvas");
+  c.width=vp.width;c.height=vp.height;c.style.width=Math.round(vp.width/dpr)+"px";c.style.height=Math.round(vp.height/dpr)+"px";c.className="pg";b.appendChild(c);await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise}}
+function vzoom(d){if(!VW||VW.locked)return;VW.z=Math.min(3,Math.max(.5,VW.z+d));const b=document.getElementById("vbody");
+ if(VW.type==="pdf")vdraw();else if(VW.type==="img"){const i=b.querySelector(".vi");if(i)i.style.width=(VW.z*100)+"%"}else if(VW.type==="docx"){const c=b.querySelector(".vdoc");if(c)c.style.zoom=VW.z}}
+function vdownload(){if(!VW||!VW.blob||!VW.o.dl)return;saveBlob(VW.blob,VW.o.dl+extOf(VW.blob))}
+function raModal(){if(!RA)return"";const p=S.papers.find(x=>x.id===RA.pid);
+ return`<div class="mask"><div class="pop"><div class="lbl" style="padding:0">Re-attempt</div><h3 style="font-size:20px;margin:4px 0">${esc(uname(RA.u))} · ${esc(p?p.title:"")}</h3><p class="mu">The student gets an offer and can accept or decline. Accepting erases their previous attempt, marks and answer sheet for this paper.</p><label>Re-attempt allowed until</label><input id="rau" type="datetime-local" value="${RA.until}" style="width:100%"><div class="row sec"><button class="p" data-act="reasend">Send offer</button><button data-act="reaclose">Cancel</button></div></div></div>`}
+document.addEventListener("change",e=>{if(e.target.id==="rau"&&RA)RA.until=e.target.value});
+function notesPage(){const A=isA();
+ const form=A?`<div class="card"><h3>Upload notes</h3><div class="g" style="margin-top:12px"><div><label>Title</label><input id="nt" placeholder="e.g. Chemical Reactions: short notes"></div><div><label>Subject (optional)</label><input id="ns" placeholder="e.g. Chemistry"></div><div><label>Short description (optional)</label><input id="nd"></div></div><div style="margin-top:14px"><label>File</label>${uploader("note",{hint:"A PDF or Word (.docx) file, or photos of the pages (merged into one PDF)."})}</div><div class="row sec"><button class="p" data-act="addnote">Upload notes</button></div></div>`:"";
+ const by={};S.notes.forEach(n=>(by[n.subject||"General"]=by[n.subject||"General"]||[]).push(n));
+ const list=Object.keys(by).sort().map(sj=>`<div class="lbl" style="padding:0;margin:18px 0 8px">${esc(sj)}</div>`+by[sj].map(n=>`<div class="card"><div class="row"><div class="sp"><h3>${esc(n.title)}</h3><div class="meta"><span>${n.kind==="docx"?"Word document":"PDF"}</span><span>${fmt(n.created)}</span></div>${n.desc?`<div class="mu" style="margin-top:6px">${esc(n.desc)}</div>`:""}</div><button class="p" data-act="nview" data-id="${n.id}">Open</button><button data-act="ndl" data-id="${n.id}">Download</button>${A?`<button class="d" data-act="ndel" data-id="${n.id}">Delete</button>`:""}</div></div>`).join("")).join("");
+ return form+(list||'<p class="mu">No notes uploaded yet.</p>')}
 
 function studentTests(){
  const notes=S.ann.slice(0,4).map(a=>`<div class="card" style="border-left:3px solid var(--ac)"><div class="mu">${fmt(a.at)}</div>${esc(a.text)}</div>`).join("");
  return notes+(S.papers.filter(vis).map(studentCard).join("")||'<p class="mu">No tests have been published for you yet.</p>')}
 function studentCard(p){
- const m=me(),k=p.id+"_"+m.u,a=S.att[k],n=Date.now(),end=endOf(p,a),sub=S.subs.find(s=>s.id===k),ad=S.adm[k]||{},over=n>=p.dl,running=a&&n<end,done=a&&n>=end,early=p.st&&n<p.st;
+ const m=me(),k=p.id+"_"+m.u,a=S.att[k],n=Date.now(),end=endOf(p,a,k),sub=S.subs.find(s=>s.id===k),ad=S.adm[k]||{},over=n>=dlOf(p,k),mk=S.marks.find(x=>x.k===k),ro=S.rea[k],ex=S.ext[k],running=a&&n<end,done=a&&n>=end,early=p.st&&n<p.st;
  let st,act="";
  if(running){st='<span class="pill wn">In progress</span>';act=`<button class="p" data-act="open" data-id="${p.id}">Open paper</button><span class="cd wn" data-end="${end}">${mmss(end-n)}</span>`}
  else if(!a&&early){st='<span class="pill">Upcoming</span>';act=`<span class="mu">Opens ${fmt(p.st)} · in </span><span class="cd" data-end="${p.st}">${mmss(p.st-n)}</span>`}
  else if(!a&&!over){st='<span class="pill ok">Open</span>';act=`<button class="p" data-act="start" data-id="${p.id}">Start test · ${p.mins} min</button>`}
  else if(!a)st='<span class="pill bad">Missed</span>';else st='<span class="pill">Finished</span>';
- const upl=a?(sub?`<span class="ok">Answer sheet submitted</span> · <a href="${F("sheet",sub.id)}" target="_blank" rel="noopener">view</a>`:`<b>Submit your answer sheet</b>${uploader("sheet:"+p.id,{hint:"A PDF, or photos / scans of your pages (PNG, JPG, WebP). Photos are merged into one PDF in the order shown."})}<div class="row" style="margin-top:12px"><button class="p" data-act="upload" data-id="${p.id}">Merge &amp; submit</button><span class="mu">One PDF, up to 20 MB.</span></div>`):"";
+ const upl=a?(sub?`<span class="ok">Answer sheet submitted</span> · <a data-act="vf" data-u="${F("sheet",sub.id)}">view</a>`:`<b>Submit your answer sheet</b>${uploader("sheet:"+p.id,{hint:"A PDF or Word file, or photos / scans of your pages (PNG, JPG, WebP). Photos are merged into one PDF in the order shown."})}<div class="row" style="margin-top:12px"><button class="p" data-act="upload" data-id="${p.id}">Merge &amp; submit</button><span class="mu">Up to 20 MB.</span></div>`):"";
  const others=S.subs.filter(s=>s.pid===p.id&&s.u!==m.u&&(S.adm[s.id]||{}).v);
- const key=(p.kid&&(done||over))?`<a href="${F("key",p.id)}" target="_blank" rel="noopener">Answer key</a>`:"";
- return`<div class="card"><div class="row"><div class="sp"><h3>${esc(p.title)}</h3><div class="meta"><span>${p.mins} min</span><span>${p.max} marks</span>${p.st?`<span>Opens ${fmt(p.st)}</span>`:""}<span>Deadline ${fmt(p.dl)}</span>${key}</div></div>${st}</div>
+ const key=(p.kid&&(done||over))?`<a data-act="vf" data-u="${F("key",p.id)}">Answer key</a>`:"";
+ return`<div class="card"><div class="row"><div class="sp"><h3>${esc(p.title)}</h3><div class="meta"><span>${p.mins} min</span><span>${p.max} marks</span>${p.st?`<span>Opens ${fmt(p.st)}</span>`:""}<span>Deadline ${fmt(dlOf(p,k))}</span>${ex?'<span class="pill wn">re-attempt</span>':""}${key}</div></div>${st}</div>
+ ${ro?`<div class="sec"><b>Re-attempt offered</b><div class="mu">Your admin allows another attempt until ${fmt(ro.until)}. Accepting erases your previous attempt, marks and answer sheet for this paper.</div><div class="row" style="margin-top:10px"><button class="p" data-act="reaccept" data-id="${k}">Accept</button><button data-act="readeny" data-id="${k}">Decline</button></div></div>`:""}
  ${act?`<div class="row sec">${act}</div>`:""}${upl?`<div class="sec">${upl}</div>`:""}
- ${ad.marks!=null&&ad.marks!==""?`<div class="sec"><b>Score: ${esc(ad.marks)} / ${p.max}</b>${ad.rem?`<div class="mu" style="margin-top:4px">Remarks: ${esc(ad.rem)}</div>`:""}</div>`:""}
- ${others.length?`<div class="sec mu">Shared answer sheets: ${others.map(s=>`<a href="${F("sheet",s.id)}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(" · ")}</div>`:""}</div>`}
+ ${mk?`<div class="sec"><b>Score: ${esc(mk.marks)} / ${p.max}${mk.missed&&(ad.marks==null||ad.marks==="")?" (missed, no attempt)":""}</b>${ad.rem?`<div class="mu" style="margin-top:4px">Remarks: ${esc(ad.rem)}</div>`:""}</div>`:""}
+ ${others.length?`<div class="sec mu">Shared answer sheets: ${others.map(s=>`<a data-act="vf" data-u="${F("sheet",s.id)}">${esc(s.name)}</a>`).join(" · ")}</div>`:""}</div>`}
 
 function paperForm(p){
  const id=p.id||"";
  return`<div class="card"><h3>${id?"Edit paper":"New paper"}</h3><p class="mu" style="margin:0">${id?"Change any detail. Leave the file areas empty to keep the current files.":"Fill in the details, add the question paper and publish."}</p>
  <div class="fs"><div class="fh">1 · Basics</div><div class="g"><div><label>Title</label><input id="pt" value="${esc(p.title)}" placeholder="e.g. Physics Test 4"></div><div><label>Time limit (minutes)</label><input id="pm" type="number" min="1" value="${p.mins||60}"></div><div><label>Maximum marks</label><input id="px" type="number" min="1" value="${p.max||100}"></div></div></div>
  <div class="fs"><div class="fh">2 · Schedule</div><div class="g"><div><label>Opens at (optional)</label><input id="ps" type="datetime-local" value="${loc(p.st)}"><div class="mu" style="margin-top:4px">Students can't start before this.</div></div><div><label>Deadline</label><input id="pd" type="datetime-local" value="${loc(p.dl)}"><div class="mu" style="margin-top:4px">Nobody can start after this, and the paper locks.</div></div></div></div>
- <div class="fs"><div class="fh">3 · Files</div><div class="g2"><div><label>Question paper</label>${uploader("paper",{hint:"A PDF, or images of the pages (merged into one PDF automatically).",existing:!!(p.hasPdf)})}</div><div><label>Answer key (optional)</label>${uploader("key",{hint:"Shown to students after they finish or after the deadline.",existing:!!(p.hasKey)})}</div></div></div>
+ <div class="fs"><div class="fh">3 · Files</div><div class="g2"><div><label>Question paper</label>${uploader("paper",{hint:"A PDF or Word (.docx) file, or images of the pages (merged into one PDF automatically).",existing:!!(p.hasPdf)})}</div><div><label>Answer key (optional)</label>${uploader("key",{hint:"Shown to students after they finish or after the deadline.",existing:!!(p.hasKey)})}</div></div></div>
  <div class="fs"><div class="fh">4 · Access</div><div class="chk"><label><input type="checkbox" id="pall" ${!p.to?"checked":""}> All students</label>${S.users.map(u=>`<label><input type="checkbox" class="pto" value="${esc(u.id)}" ${p.to&&p.to.includes(u.id)?"checked":""}> ${esc(u.name)}</label>`).join("")}</div><div class="mu" style="margin-top:6px">Tick "All students" for everyone, or untick it and choose specific students.</div></div>
  <div class="row sec"><button class="p" data-act="savepaper" data-id="${id}">${id?"Save changes":"Publish paper"}</button><button data-act="cancelp">Cancel</button></div></div>`}
 function adminPapers(){
@@ -271,11 +309,12 @@ function adminStudents(){
  <div class="card scroll"><table><tr><th>Name</th><th>Username</th><th>New password</th><th>Avg</th><th></th></tr>${S.users.map(u=>`<tr><td><input id="n_${esc(u.id)}" value="${esc(u.name)}" style="width:140px"></td><td>${esc(u.id)}</td><td><input id="p_${esc(u.id)}" placeholder="unchanged" style="width:120px"></td><td>${T[u.id]?(T[u.id].m/T[u.id].x*100).toFixed(0)+"%":"—"}</td><td style="text-align:right;white-space:nowrap"><button data-act="stusave" data-id="${esc(u.id)}">Save</button> <button class="d" data-act="delstu" data-id="${esc(u.id)}">Remove</button></td></tr>`).join("")||'<tr><td colspan="5" class="mu">No students yet.</td></tr>'}</table></div>`}
 
 function adminSubs(){
- return S.papers.map(p=>{const ks=Object.keys(S.att).filter(k=>k.startsWith(p.id+"_"));
- return`<div class="card scroll"><h3>${esc(p.title)} <span class="mu">· out of ${p.max}</span></h3><table><tr><th>Student</th><th>Sheet</th><th>Marks</th><th>Remarks</th><th>Visible</th><th></th></tr>${ks.map(k=>{const u=k.slice(p.id.length+1),s=S.subs.find(s=>s.id===k),a=S.adm[k]||{},e=esc(k);return`<tr><td>${esc(uname(u))}</td><td>${s?`<a href="${F("sheet",s.id)}" target="_blank" rel="noopener">Open</a>`:'<span class="mu">pending</span>'}</td>
- <td><input id="m_${e}" type="number" style="width:76px" value="${esc(a.marks==null?"":a.marks)}"></td><td><input id="r_${e}" style="width:170px" value="${esc(a.rem||"")}"></td>
- <td><button class="${a.v?"on":""}" data-act="vis" data-id="${e}">${a.v?"Shared":"Admin only"}</button></td>
- <td style="white-space:nowrap"><button data-act="marks" data-id="${e}">Save</button> <button class="d" data-act="reset" data-id="${e}">Re-attempt</button></td></tr>`}).join("")||'<tr><td colspan="6" class="mu">No attempts yet.</td></tr>'}</table></div>`}).join("")||'<p class="mu">No papers yet.</p>'}
+ return S.papers.map(p=>{const now=Date.now(),have=Object.keys(S.att).filter(k=>k.startsWith(p.id+"_")),miss=S.users.filter(u=>!p.to||p.to.includes(u.id)).map(u=>p.id+"_"+u.id).filter(k=>!S.att[k]&&now>=dlOf(p,k)),ks=[...have,...miss];
+ return`<div class="card scroll"><h3>${esc(p.title)} <span class="mu">· out of ${p.max}</span></h3><table><tr><th>Student</th><th>Sheet</th><th>Marks</th><th>Remarks</th><th>Visible</th><th></th></tr>${ks.map(k=>{const u=k.slice(p.id.length+1),s=S.subs.find(s=>s.id===k),a=S.adm[k]||{},e=esc(k),ms=!S.att[k],ro=S.rea[k];
+ return`<tr><td>${esc(uname(u))}${ms?' <span class="pill bad">Missed</span>':""}</td><td>${s?`<a data-act="vf" data-u="${F("sheet",s.id)}">Open</a>`:`<span class="mu">${ms?"—":"pending"}</span>`}</td>
+ <td><input id="m_${e}" type="number" style="width:76px" value="${esc(a.marks==null?"":a.marks)}" placeholder="${ms?"0":""}"></td><td><input id="r_${e}" style="width:170px" value="${esc(a.rem||"")}"></td>
+ <td>${ms?'<span class="mu">—</span>':`<button class="${a.v?"on":""}" data-act="vis" data-id="${e}">${a.v?"Shared":"Admin only"}</button>`}</td>
+ <td style="white-space:nowrap"><button data-act="marks" data-id="${e}">Save</button> ${ro?`<span class="pill wn" title="until ${fmt(ro.until)}">Offered</span> <button data-act="reacancel" data-id="${e}">Cancel offer</button>`:`<button class="d" data-act="reaopen" data-id="${e}" data-p="${p.id}" data-u="${esc(u)}">Re-attempt</button>`}</td></tr>`}).join("")||'<tr><td colspan="6" class="mu">No attempts yet.</td></tr>'}</table></div>`}).join("")||'<p class="mu">No papers yet.</p>'}
 
 function dates(){
  const n=Date.now(),L=[...S.sched.map(x=>({id:x.id,s:1,t:x.title,at:x.at,note:x.note})),...S.papers.filter(p=>p.st&&vis(p)).map(p=>({t:p.title+" opens",at:p.st}))].sort((a,b)=>a.at-b.at);
@@ -285,7 +324,7 @@ function notices(){
  return`<div class="card"><h3>New announcement</h3><div class="row" style="margin-top:12px"><input id="an_t" style="flex:1;min-width:220px" placeholder="Write a notice…"><button class="p" data-act="addann">Post</button></div></div>`+(S.ann.map(a=>`<div class="card row"><div class="sp"><div class="mu">${fmt(a.at)}</div>${esc(a.text)}</div><button class="d" data-act="delann" data-id="${a.id}">Delete</button></div>`).join("")||'<p class="mu">No announcements.</p>')}
 
 function archive(){
- const on=S.set.arc!==false,n=Date.now(),list=S.papers.filter(p=>vis(p)&&(isA()||(on&&n>=p.dl)));
+ const on=S.set.arc!==false,n=Date.now(),list=S.papers.filter(p=>vis(p)&&n>=p.dl&&(isA()||on));
  return(isA()?`<div class="card row"><div class="sp"><h3>Student access</h3><div class="mu">Let students view and download papers after the deadline.</div></div><button class="${on?"on":""}" data-act="arcset">${on?"Enabled":"Disabled"}</button></div>`:(!on?'<p class="mu">The archive is currently closed by the admin.</p>':""))+
  (list.length&&(on||isA())?`<div class="row" style="margin-bottom:14px"><button class="p" data-act="zip">Download all as ZIP</button></div>`:"")+
  (list.map(p=>`<div class="card"><div class="row"><div class="sp"><h3>${esc(p.title)}</h3><div class="meta"><span>${p.max} marks</span><span>Deadline ${fmt(p.dl)}</span></div></div>
@@ -303,7 +342,7 @@ function account(){
  <div class="card"><h3>Signed-in accounts</h3><div class="scroll" style="margin-top:8px"><table>${accts.map((a,i)=>`<tr><td>${esc(a.name||a.u)} <span class="mu">@${esc(a.u)}${a.admin?" · admin":""}</span></td><td style="text-align:right;white-space:nowrap">${i===cur?'<span class="pill ok">Active</span>':`<button data-act="sw" data-id="${i}">Switch</button>`} <button class="d" data-act="out" data-id="${i}">Sign out</button></td></tr>`).join("")}</table></div><div class="row sec"><button data-act="add">+ Add account</button><button class="d" data-act="outall">Sign out of all</button></div></div>`}
 
 async function blob(u){return await(await fetch(u)).blob()}
-async function dlFile(u,name){try{saveBlob(await blob(u),name)}catch(e){toast("Download failed")}}
+async function dlFile(u,name){try{const b=await blob(u);saveBlob(b,name+extOf(b))}catch(e){toast("Download failed")}}
 const setPref=async o=>{await C("prefs").doc(me().u).set({...pref(),...o})};
 
 document.addEventListener("click",async ev=>{
@@ -322,8 +361,25 @@ document.addEventListener("click",async ev=>{
  if(act==="retry"){loadErr="";lastState="";render(true);return load()}
  if(act==="gohome"){page="home";render(true);return scrollTo(0,0)}
  if(act==="goto"){const e=document.getElementById(id);if(e)e.scrollIntoView({behavior:"smooth"});return}
- if(act==="tab"){tab=id;editId=null;clearPend("paper","key");return render(true)}
- if(act==="close"){view=null;return render(true)}
+ if(act==="tab"){tab=id;editId=null;clearPend("paper","key","note");return render(true)}
+ if(act==="vclose"){vclose();return}
+ if(act==="vzi")return vzoom(.25);
+ if(act==="vzo")return vzoom(-.25);
+ if(act==="vdl")return vdownload();
+ if(act==="vf"){const kd=(b.dataset.u.match(/\/api\/file\/(\w+)\//)||[])[1],tt={key:"Answer key",sheet:"Answer sheet",paper:"Paper",note:"Notes"}[kd]||"Document";openViewer(b.dataset.t||tt,b.dataset.u,{dl:tt});return}
+ if(act==="reaopen"){const pp=S.papers.find(x=>x.id===b.dataset.p);RA={k:id,pid:b.dataset.p,u:b.dataset.u,until:loc(Math.max(pp.dl,Date.now()+48*36e5))};return render(true)}
+ if(act==="reaclose"){RA=null;return render(true)}
+ if(act==="reasend"){const t=new Date(RA.until).getTime();if(!t||t<=Date.now())return toast("Choose a future time");await C("rea").doc(RA.k).set({u:RA.u,pid:RA.pid,until:t});RA=null;await load();render(true);return toast("Re-attempt offer sent")}
+ if(act==="reacancel"){await C("rea").doc(id).delete();return toast("Offer cancelled")}
+ if(act==="reaccept"){if(!confirm("Accepting erases your previous attempt, marks and answer sheet for this paper. Continue?"))return;await api("doc",{method:"POST",body:JSON.stringify({c:"rea",id,op:"accept"})});await load();return toast("Re-attempt accepted. You can start the test now.")}
+ if(act==="readeny"){await api("doc",{method:"POST",body:JSON.stringify({c:"rea",id,op:"deny"})});await load();return toast("Offer declined")}
+ if(act==="addnote"){const t=val("nt");if(!t)return toast("Enter a title");if(!(PEND.note||[]).length)return toast("Add the notes file first");const nid=Date.now().toString(36);b.disabled=true;
+  await C("notes").doc(nid).set({title:t,subject:val("ns"),desc:val("nd")});
+  try{await uploadCtx("note",nid,"note")}catch(e){await C("notes").doc(nid).delete();b.disabled=false;throw e}
+  await load();render(true);return toast("Notes uploaded")}
+ if(act==="nview"){const n=S.notes.find(x=>x.id===id);if(n)openViewer(n.title,F("note",id),{dl:n.title});return}
+ if(act==="ndl"){const n=S.notes.find(x=>x.id===id);if(n)return dlFile(F("note",id),n.title);return}
+ if(act==="ndel"){if(!confirm("Delete these notes?"))return;await C("notes").doc(id).delete();return toast("Notes deleted")}
  if(act==="hidec"){cornerHid=true;return render(true)}
  if(act==="closepop"){popOn=false;return render(true)}
  if(act==="nopop"){popOn=false;await setPref({pop:false});return render(true)}
@@ -331,17 +387,17 @@ document.addEventListener("click",async ev=>{
  if(act==="pp"){return setPref({pop:pref().pop===false})}
  if(act==="add"){adding=true;return render(true)}
  if(act==="cancel"){adding=false;return render(true)}
- if(act==="sw"){cur=+id;save();view=null;tab="tests";editId=null;loadedOnce=false;lastState="";render(true);return load()}
- if(act==="out"){accts.splice(+id,1);if(cur>=accts.length)cur=0;else if(+id<cur)cur--;save();view=null;return render(true)}
+ if(act==="sw"){cur=+id;save();vclose();tab="tests";editId=null;loadedOnce=false;lastState="";render(true);return load()}
+ if(act==="out"){accts.splice(+id,1);if(cur>=accts.length)cur=0;else if(+id<cur)cur--;save();vclose();return render(true)}
  if(act==="outall"){accts=[];cur=0;save();return render(true)}
  if(act==="login"){const u=val("lu").toLowerCase(),p=document.getElementById("lp").value;
   const r=await fetch("/api/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({u,p})}),j=await r.json().catch(()=>({}));
   if(!r.ok)return toast(j.error||"Incorrect username or password");
   const a={u:j.u,admin:j.admin,name:j.name,tok:j.tok},i=accts.findIndex(x=>x.u===a.u);if(i>=0)accts[i]=a;else accts.push(a);
   cur=i>=0?i:accts.length-1;adding=false;page="home";tab="tests";loadedOnce=false;lastState="";save();render(true);return load()}
- if(act==="start"){const r=await C("att").doc(id+"_"+m.u).set({}),a={start:r.start};S.att[id+"_"+m.u]=a;view={t:P.title,u:F("paper",P.id),end:endOf(P,a)};return render(true)}
- if(act==="open"){view={t:P.title,u:F("paper",P.id),end:endOf(P,S.att[id+"_"+m.u])};return render(true)}
- if(act==="adminview"||act==="arcview"){if(!isA()&&Date.now()<P.dl)return;view={t:P.title,u:F("paper",P.id)};return render(true)}
+ if(act==="start"){const kk=id+"_"+m.u,r=await C("att").doc(kk).set({}),a={start:r.start};S.att[kk]=a;openViewer(P.title,F("paper",P.id),{end:endOf(P,a,kk)});return render(true)}
+ if(act==="open"){const kk=id+"_"+m.u;openViewer(P.title,F("paper",P.id),{end:endOf(P,S.att[kk],kk)});return}
+ if(act==="adminview"||act==="arcview"){if(!isA()&&Date.now()<P.dl)return;openViewer(P.title,F("paper",P.id),{dl:P.title});return}
  if(act==="upload"){const ctx="sheet:"+id;if(!(PEND[ctx]||[]).length)return toast("Add your answer sheet first");if(!S.att[id+"_"+m.u])return;
   b.disabled=true;try{await uploadCtx("sheet",id,ctx)}catch(e){b.disabled=false;throw e}await load();return toast("Answer sheet submitted")}
  if(act==="newp"){clearPend("paper","key");editId="new";return render(true)}
@@ -362,7 +418,7 @@ document.addEventListener("click",async ev=>{
  if(act==="delstu"){await C("users").doc(id).delete();return toast("Student removed")}
  if(act==="marks"){await C("adm").doc(id).set({...(S.adm[id]||{}),marks:val("m_"+id),rem:val("r_"+id)});return toast("Saved")}
  if(act==="vis"){await C("adm").doc(id).set({...(S.adm[id]||{}),v:!(S.adm[id]||{}).v});return}
- if(act==="reset"){await C("att").doc(id).delete();await C("subs").doc(id).delete();await C("adm").doc(id).delete();return toast("Attempt reset. The student can start again.")}
+ 
  if(act==="adddate"){const t=val("dt"),d=val("dd");if(!t||!d)return toast("Title and date are required");await C("sched").doc(Date.now().toString(36)).set({title:t,at:new Date(d).getTime(),note:val("dn")});return toast("Added")}
  if(act==="deldate"){await C("sched").doc(id).delete();return}
  if(act==="addann"){const t=val("an_t");if(!t)return;await C("ann").doc(Date.now().toString(36)).set({text:t,at:Date.now()});return toast("Posted")}
@@ -377,10 +433,10 @@ document.addEventListener("click",async ev=>{
    const j=await C("admins").doc(u).set({name:n,pw:p,from:m.u});if(j.tok){m.tok=j.tok}m.u=u}
   else await C("me").doc(m.u).set({name:n,pw:p});
   m.name=n;save();await load();return toast("Profile updated")}
- if(act==="dl"&&P)return dlFile(F("paper",P.id),P.title+".pdf");
- if(act==="dlk"&&P)return dlFile(F("key",P.id),P.title+" - key.pdf");
- if(act==="zip"){if(!window.JSZip)return toast("ZIP is unavailable here");const z=new JSZip(),n=Date.now();b.disabled=true;b.textContent="Preparing…";
-  for(const p of S.papers.filter(p=>vis(p)&&(isA()||n>=p.dl))){z.file(p.title.replace(/[\\/:*?"<>|]/g,"_")+".pdf",await blob(F("paper",p.id)));if(p.kid)z.file(p.title.replace(/[\\/:*?"<>|]/g,"_")+" - key.pdf",await blob(F("key",p.id)))}
+ if(act==="dl"&&P)return dlFile(F("paper",P.id),P.title);
+ if(act==="dlk"&&P){openViewer(P.title+" – answer key",F("key",P.id),{dl:P.title+" - key"});return}
+ if(act==="zip"){if(!window.JSZip)return toast("ZIP is unavailable here");const z=new JSZip(),n=Date.now(),safe=x=>x.replace(/[\\\/:*?"<>|]/g,"_");b.disabled=true;b.textContent="Preparing…";
+  for(const p of S.papers.filter(p=>vis(p)&&n>=p.dl)){const bp=await blob(F("paper",p.id));z.file(safe(p.title)+extOf(bp),bp);if(p.kid){const bk=await blob(F("key",p.id));z.file(safe(p.title)+" - key"+extOf(bk),bk)}}
   saveBlob(await z.generateAsync({type:"blob"}),site()+" papers.zip");return render(true)}
  }catch(e){toast("Error: "+(e&&e.message||"something went wrong"));render(true)}
 });
