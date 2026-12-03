@@ -66,10 +66,10 @@ async function seed(){const a=await rd("admins");if(!Object.keys(a).length){cons
 const L=o=>Object.entries(o).map(([id,x])=>({id,...x}));
 
 async function state(me){
-  const N=["users","admins","papers","att","subs","adm","set","ann","sched","prefs","notes","rea","ext"];
+  const N=["users","admins","papers","att","subs","adm","set","ann","sched","prefs","notes","rea","ext","qs"];
   const q=await ENV.DB.prepare(`SELECT k,v FROM kv WHERE k IN (${N.map(()=>"?").join(",")})`).bind(...N.map(n=>"c/"+n)).all();
   const M=Object.fromEntries(q.results.map(r=>[r.k.slice(2),JSON.parse(r.v)])),g=n=>M[n]||{};
-  const users=g("users"),admins=g("admins"),papers=g("papers"),att=g("att"),subs=g("subs"),adm=g("adm"),set=g("set"),ann=g("ann"),sched=g("sched"),prefs=g("prefs"),notes=g("notes"),rea=g("rea"),ext=g("ext"),now=Date.now();
+  const users=g("users"),admins=g("admins"),papers=g("papers"),att=g("att"),subs=g("subs"),adm=g("adm"),set=g("set"),ann=g("ann"),sched=g("sched"),prefs=g("prefs"),notes=g("notes"),rea=g("rea"),ext=g("ext"),qs=g("qs"),now=Date.now();
   const A=me.admin,u=me.u,mine=k=>att[k]&&att[k].u===u,sh=k=>adm[k]&&adm[k].v,own=o=>A?o:Object.fromEntries(Object.entries(o).filter(([,x])=>x.u===u));
   const marks=[];
   for(const[pid,p]of Object.entries(papers))for(const uid of Object.keys(users)){
@@ -89,7 +89,7 @@ async function state(me){
     subs:L(subs).filter(s=>A||s.u===u||(sh(s.id)&&att[s.pid+"_"+u])),
     adm:A?adm:Object.fromEntries(Object.entries(adm).filter(([k])=>mine(k)||(sh(k)&&subs[k]&&att[subs[k].pid+"_"+u])).map(([k,x])=>[k,mine(k)?x:{v:true}])),
     set:set.main||{},ann:L(ann).sort((a,b)=>b.at-a.at),sched:L(sched).sort((a,b)=>a.at-b.at),prefs:{[u]:prefs[u]||{}},
-    notes:L(notes).filter(n=>n.hasFile).sort((a,b)=>b.created-a.created),rea:own(rea),ext:own(ext),marks,attBy
+    notes:L(notes).filter(n=>n.hasFile).sort((a,b)=>b.created-a.created),rea:own(rea),ext:own(ext),qs:own(qs),marks,attBy
   };
 }
 async function wipe(pid){
@@ -109,7 +109,7 @@ async function doc(me,{c,id,op,data}){
     if(!r||r.u!==me.u||id!==r.pid+"_"+me.u)throw new E("No re-attempt offer found",404);
     if(op==="accept"){
       if(r.until<=now)throw new E("This re-attempt offer has expired");
-      for(const cc of["att","subs","adm"])await mut(cc,d=>{delete d[id]});
+      for(const cc of["att","subs","adm","qs"])await mut(cc,d=>{delete d[id]});
       await fdel("f/sheet/"+id);
       await mut("ext",d=>{d[id]={u:me.u,until:r.until}});
     }else if(op!=="deny")throw new E("Invalid action");
@@ -122,6 +122,15 @@ async function doc(me,{c,id,op,data}){
     if(p.st&&now<p.st)throw new E("This paper is not open yet");
     const ex=(await rd("ext"))[id];if(now>=((ex&&ex.until)||p.dl))throw new E("The deadline has passed");
     return await mut("att",d=>{if(!d[id])d[id]={u:me.u,pid,start:now};return{start:d[id].start}});
+  }
+  if(c==="qs"&&!A){
+    if(op!=="ask")throw new E("Not allowed",403);
+    const ad=(await rd("adm"))[id],a=(await rd("att"))[id];
+    if(!a||a.u!==me.u||!ad||!((ad.rep||[]).length||ad.rem))throw new E("There is no review to ask about yet");
+    const text=String(data.text||"").trim().slice(0,1000);if(!text)throw new E("Write your question first");
+    const row=Number.isInteger(+data.row)&&+data.row>=0&&+data.row<(ad.rep||[]).length?+data.row:-1;
+    await mut("qs",d=>{const t=d[id]||{u:me.u,pid:a.pid,msgs:[]};if(t.msgs.length>=60)throw new E("Too many messages on this review");t.msgs.push({by:"s",row,text,at:now});t.open=true;t.at=now;d[id]=t});
+    return{ok:1};
   }
   if(c==="notes"&&!A){
     const all=await rd("notes"),o=all[id];
@@ -160,6 +169,13 @@ async function doc(me,{c,id,op,data}){
     case"adm":{
       const rep=(Array.isArray(data.rep)?data.rep:[]).slice(0,80).map(r=>({q:String(r.q||"").slice(0,80),got:+r.got||0,max:+r.max||0,note:String(r.note||"").slice(0,600)}));
       return SD("adm",d=>{d[id]={v:!!data.v,marks:data.marks===""||data.marks==null?"":+data.marks,rem:String(data.rem||"").slice(0,3000),rep}});
+    }
+    case"qs":{
+      if(!(await rd("qs"))[id])throw new E("Not found",404);
+      if(op==="reply"){const text=String(data.text||"").trim().slice(0,1500);if(!text)throw new E("Write a reply first");return SD("qs",d=>{d[id].msgs.push({by:"a",row:-1,text,at:now,name:me.name});d[id].open=false;d[id].at=now})}
+      if(op==="resolve")return SD("qs",d=>{d[id].open=false});
+      if(del)return SD("qs",()=>{});
+      throw new E("Invalid action");
     }
     case"notes":
       if(del){await fdel("f/note/"+id);return SD("notes",()=>{})}
