@@ -78,15 +78,18 @@ async function state(me){
     if(a&&a.marks!==""&&a.marks!=null)marks.push({k,pid,u:uid,marks:+a.marks,max:p.max,missed:!att[k]});
     else if(!att[k]&&now>=((ext[k]&&ext[k].until)||p.dl))marks.push({k,pid,u:uid,marks:0,max:p.max,missed:true});
   }
+  const attBy={};
+  for(const x of Object.values(att)){const p=papers[x.pid];if(p&&users[x.u]&&(A||!p.to||p.to.includes(u)))(attBy[x.pid]=attBy[x.pid]||[]).push(users[x.u].name)}
+  for(const k in attBy)attBy[k].sort();
   return{
     users:L(users).map(x=>({id:x.id,name:x.name})),
     admins:A?L(admins).map(x=>({id:x.id,name:x.name})):[],
     papers:L(papers).filter(p=>A||!p.to||p.to.includes(u)).sort((a,b)=>b.created-a.created).map(p=>({...p,kid:p.hasKey?"1":""})),
     att:own(att),
-    subs:L(subs).filter(s=>A||s.u===u||sh(s.id)),
-    adm:A?adm:Object.fromEntries(Object.entries(adm).filter(([k])=>mine(k)||sh(k))),
+    subs:L(subs).filter(s=>A||s.u===u||(sh(s.id)&&att[s.pid+"_"+u])),
+    adm:A?adm:Object.fromEntries(Object.entries(adm).filter(([k])=>mine(k)||(sh(k)&&subs[k]&&att[subs[k].pid+"_"+u])).map(([k,x])=>[k,mine(k)?x:{v:true}])),
     set:set.main||{},ann:L(ann).sort((a,b)=>b.at-a.at),sched:L(sched).sort((a,b)=>a.at-b.at),prefs:{[u]:prefs[u]||{}},
-    notes:L(notes).filter(n=>n.hasFile).sort((a,b)=>b.created-a.created),rea:own(rea),ext:own(ext),marks
+    notes:L(notes).filter(n=>n.hasFile).sort((a,b)=>b.created-a.created),rea:own(rea),ext:own(ext),marks,attBy
   };
 }
 async function wipe(pid){
@@ -120,6 +123,14 @@ async function doc(me,{c,id,op,data}){
     const ex=(await rd("ext"))[id];if(now>=((ex&&ex.until)||p.dl))throw new E("The deadline has passed");
     return await mut("att",d=>{if(!d[id])d[id]={u:me.u,pid,start:now};return{start:d[id].start}});
   }
+  if(c==="notes"&&!A){
+    const all=await rd("notes"),o=all[id];
+    if(del){if(!o||o.by!==me.u)throw new E("Not allowed",403);await fdel("f/note/"+id);await mut("notes",d=>{delete d[id]});return{ok:1}}
+    if(o&&o.by!==me.u)throw new E("Not allowed",403);
+    if(!o&&Object.values(all).filter(n=>n.by===me.u).length>=30)throw new E("You have reached the limit of 30 notes");
+    if(!/^[a-z0-9]{1,20}$/.test(id)||!String(data.title||"").trim())throw new E("Title is required");
+    await mut("notes",d=>{const x=d[id]||{};d[id]={title:String(data.title).slice(0,120),subject:String(data.subject||"").slice(0,60),desc:String(data.desc||"").slice(0,400),created:x.created||now,hasFile:!!x.hasFile,kind:x.kind||"",by:me.u,byName:me.name}});return{ok:1};
+  }
   if(!A)throw new E("Not allowed",403);
   const SD=(coll,fn)=>mut(coll,d=>{if(del)delete d[id];else fn(d)}).then(()=>({ok:1}));
   switch(c){
@@ -146,11 +157,14 @@ async function doc(me,{c,id,op,data}){
       return SD("set",d=>{d.main={site:String(data.site||"Testonic").slice(0,40),arc:data.arc!==false,theme}})}
     case"ann":return SD("ann",d=>{d[id]={text:String(data.text||"").slice(0,500),at:+data.at||now}});
     case"sched":return SD("sched",d=>{d[id]={title:String(data.title||"").slice(0,120),at:+data.at||now,note:String(data.note||"").slice(0,200)}});
-    case"adm":return SD("adm",d=>{d[id]={v:!!data.v,marks:data.marks===""||data.marks==null?"":+data.marks,rem:String(data.rem||"").slice(0,300)}});
+    case"adm":{
+      const rep=(Array.isArray(data.rep)?data.rep:[]).slice(0,80).map(r=>({q:String(r.q||"").slice(0,80),got:+r.got||0,max:+r.max||0,note:String(r.note||"").slice(0,600)}));
+      return SD("adm",d=>{d[id]={v:!!data.v,marks:data.marks===""||data.marks==null?"":+data.marks,rem:String(data.rem||"").slice(0,3000),rep}});
+    }
     case"notes":
       if(del){await fdel("f/note/"+id);return SD("notes",()=>{})}
       if(!/^[a-z0-9]{1,20}$/.test(id)||!String(data.title||"").trim())throw new E("Title is required");
-      return SD("notes",d=>{const o=d[id]||{};d[id]={title:String(data.title).slice(0,120),subject:String(data.subject||"").slice(0,60),desc:String(data.desc||"").slice(0,400),created:o.created||now,hasFile:!!o.hasFile,kind:o.kind||""}});
+      return SD("notes",d=>{const o=d[id]||{};d[id]={title:String(data.title).slice(0,120),subject:String(data.subject||"").slice(0,60),desc:String(data.desc||"").slice(0,400),created:o.created||now,hasFile:!!o.hasFile,kind:o.kind||"",by:o.by||me.u,byName:o.byName||me.name}});
     case"rea":{
       if(del)return SD("rea",()=>{});
       const uid=String(data.u||""),pid=String(data.pid||""),until=+data.until||0;
@@ -183,8 +197,9 @@ async function upload(me,url,req){
     await mut("subs",d=>{d[k]={pid:id,u:me.u,name:me.name,at:Date.now()}});return{ok:1};
   }
   if(kind==="note"){
-    if(!me.admin)throw new E("Not allowed",403);if(type!=="application/pdf"&&type!==DOCX)throw new E("Notes must be PDF or Word (.docx) files");
-    if(!(await rd("notes"))[id])throw new E("Note not found",404);
+    const nt=(await rd("notes"))[id];if(!nt)throw new E("Note not found",404);
+    if(!me.admin&&nt.by!==me.u)throw new E("Not allowed",403);
+    if(type!=="application/pdf"&&type!==DOCX)throw new E("Notes must be PDF or Word (.docx) files");
     await fput("f/note/"+id,buf,type);
     await mut("notes",d=>{if(d[id]){d[id].hasFile=true;d[id].kind=type===DOCX?"docx":"pdf"}});return{ok:1};
   }
@@ -201,8 +216,8 @@ async function file(me,[kind,id]){
     }
     if(!ok)throw new E("This file is locked right now",403);
   }else if(kind==="sheet"){
-    const a=(await rd("att"))[id],ad=(await rd("adm"))[id];
-    if(!(A||(a&&a.u===me.u)||(ad&&ad.v)))throw new E("Not allowed",403);
+    const AT=await rd("att"),a=AT[id],ad=(await rd("adm"))[id];
+    if(!(A||(a&&a.u===me.u)||(ad&&ad.v&&a&&AT[a.pid+"_"+me.u])))throw new E("Not allowed",403);
   }else if(kind==="note"){
     const n=(await rd("notes"))[id];if(!n||!n.hasFile)throw new E("Not found",404);
   }else throw new E("Not found",404);
